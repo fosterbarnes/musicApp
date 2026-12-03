@@ -74,8 +74,10 @@ namespace musicApp
 
         private List<Song>? BuildAlbumsPlayContext(Song track)
         {
-            if (albumsViewControl?.BrowseMode == AlbumsBrowseMode.RecentlyAdded)
-                return RecentlyAddedPlaybackOrder.BuildOrderedTracks(allTracks).ToList();
+            // Recently Added shows albumless songs as their own tile, so they play alone.
+            if (albumsViewControl?.BrowseMode == AlbumsBrowseMode.RecentlyAdded &&
+                !RecentlyAddedPlaybackOrder.HasAlbum(track))
+                return new List<Song> { track };
 
             if (string.IsNullOrWhiteSpace(track.Album))
                 return null;

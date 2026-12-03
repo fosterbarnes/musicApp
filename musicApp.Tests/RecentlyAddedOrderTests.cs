@@ -33,6 +33,5 @@ public class RecentlyAddedOrderTests
         Assert.Equal(2, groups.Count);
         Assert.True(groups[0].IsSingleSong);
         Assert.Equal(2, groups[1].Tracks.Count);
-        Assert.Equal(new[] { "loose", "t1", "t2" }, RecentlyAddedPlaybackOrder.BuildOrderedTracks(songs).Select(s => s.Title));
     }
 }

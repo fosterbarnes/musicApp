@@ -141,7 +141,4 @@ internal static class RecentlyAddedPlaybackOrder
             })
             .OrderByDescending(g => g.LastAdded)
             .ToList();
-
-    public static List<Song> BuildOrderedTracks(IEnumerable<Song> songs) =>
-        BuildGroups(songs).SelectMany(g => AlbumTrackOrder.SortByAlbumSequence(g.Tracks)).ToList();
 }
