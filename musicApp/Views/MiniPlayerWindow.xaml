@@ -16,7 +16,7 @@
         ResizeMode="CanResize"
         Background="{StaticResource AppBackground-brush}"
         ShowInTaskbar="True"
-        WindowStartupLocation="CenterOwner">
+        WindowStartupLocation="Manual">
 
     <WindowChrome.WindowChrome>
         <WindowChrome GlassFrameThickness="0"

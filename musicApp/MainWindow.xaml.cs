@@ -86,6 +86,7 @@ namespace musicApp
         private string? _pendingLaunchInfoSection;
         private SettingsView? _settingsWindow;
         private MiniPlayerWindow? _miniPlayerWindow;
+        private Visualizer.VisualizerWindow? _visualizerWindow;
 
         // ===========================================
         // HOTKEY MANAGEMENT
@@ -2203,6 +2204,9 @@ namespace musicApp
         {
             if (_shutdownCloseFinalized)
             {
+                // The miniplayer and visualizer are not owned, so they would otherwise keep the app running.
+                _miniPlayerWindow?.Close();
+                _visualizerWindow?.Close();
                 base.OnClosing(e);
                 return;
             }
@@ -2226,6 +2230,8 @@ namespace musicApp
                     var bounds = CaptureWindowBounds();
                     CaptureMiniPlayerWindowState(_miniPlayerWindow, isOpen: _miniPlayerWindow != null);
                     var miniPlayer = appSettings.MiniPlayerWindow;
+                    CaptureVisualizerWindowState(_visualizerWindow);
+                    var visualizer = appSettings.VisualizerWindow;
                     appSettings.LastActiveView = lastView;
 
                     await settingsManager.UpdateSettingsAsync(s =>
@@ -2237,6 +2243,7 @@ namespace musicApp
                             s.Player.TitleBarVolume0To100 = volume;
                         CopyWindowBounds(bounds, s.WindowState);
                         s.MiniPlayerWindow = miniPlayer;
+                        s.VisualizerWindow = visualizer;
                     }).ConfigureAwait(true);
                 }
                 catch (Exception ex)

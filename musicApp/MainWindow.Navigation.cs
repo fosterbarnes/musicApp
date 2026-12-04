@@ -80,6 +80,85 @@ namespace musicApp
 
         private void BtnMiniPlayer_Click(object sender, RoutedEventArgs e) => ShowMiniPlayerWindow();
 
+        private void BtnVisualizer_Click(object sender, RoutedEventArgs e) => ShowVisualizerWindow();
+
+        private void ToggleVisualizerWindow()
+        {
+            if (_visualizerWindow != null)
+                _visualizerWindow.Close();
+            else
+                ShowVisualizerWindow();
+        }
+
+        private void ShowVisualizerWindow()
+        {
+            if (_visualizerWindow != null)
+            {
+                _visualizerWindow.Activate();
+                return;
+            }
+
+            // Not owned, like the miniplayer, so minimizing the main window leaves it up.
+            var state = appSettings.VisualizerWindow;
+            var w = new Visualizer.VisualizerWindow(_player, LoadVisualizerOptions());
+            PlaceFloatingWindow(w, state.Width, state.Height, state.Left, state.Top);
+            _visualizerWindow = w;
+            _localHotkeys.Attach(w, IsVisualizerShortcut);
+            // RestoreBounds (the windowed size while fullscreen) is gone by Closed, so read it while closing.
+            w.Closing += (_, _) => CaptureVisualizerWindowState(w);
+            w.Closed += VisualizerWindow_Closed;
+            w.RenderFailed += ex =>
+                MessageDialog.Show(this, "Visualizer", $"The visualizer stopped: {ex.Message}", MessageDialog.Buttons.Ok);
+            w.Show();
+            if (state.IsFullScreen)
+                w.SetFullScreen(true);
+        }
+
+        // Playback keys work over the visualizer; keys that act on the library selection do not.
+        private static bool IsVisualizerShortcut(Hotkey.ShortcutAction action) => action is
+            Hotkey.ShortcutAction.PlayPause or Hotkey.ShortcutAction.PreviousTrack or Hotkey.ShortcutAction.NextTrack or
+            Hotkey.ShortcutAction.ToggleShuffle or Hotkey.ShortcutAction.CycleRepeat or Hotkey.ShortcutAction.VolumeUp or
+            Hotkey.ShortcutAction.VolumeDown or Hotkey.ShortcutAction.ToggleMute or Hotkey.ShortcutAction.ToggleVisualizer;
+
+        private static Visualizer.VisualizerOptions LoadVisualizerOptions()
+        {
+            var prefs = PreferencesManager.Instance.LoadPreferencesSync();
+            PreferencesManager.EnsureInitialized(prefs);
+            return Visualizer.VisualizerOptions.From(prefs.Visualizer);
+        }
+
+        public void ApplyVisualizerPreferences() => _visualizerWindow?.SetOptions(LoadVisualizerOptions());
+
+        private async void VisualizerWindow_Closed(object? sender, EventArgs e)
+        {
+            if (sender is not Visualizer.VisualizerWindow window || !ReferenceEquals(_visualizerWindow, window))
+                return;
+
+            _visualizerWindow = null;
+            // Closed by app shutdown, which saves it with everything else.
+            if (_shutdownCloseFinalized)
+                return;
+
+            var visualizer = appSettings.VisualizerWindow;
+            await settingsManager.UpdateSettingsAsync(s => s.VisualizerWindow = visualizer);
+        }
+
+        private void CaptureVisualizerWindowState(Visualizer.VisualizerWindow? window)
+        {
+            if (window == null)
+                return;
+            var saved = appSettings.VisualizerWindow;
+            var bounds = FloatingWindowBounds(window);
+            appSettings.VisualizerWindow = new SettingsManager.VisualizerWindowStateSettings
+            {
+                Width = bounds?.Width ?? saved.Width,
+                Height = bounds?.Height ?? saved.Height,
+                Left = bounds?.X ?? saved.Left,
+                Top = bounds?.Y ?? saved.Top,
+                IsFullScreen = window.IsFullScreen
+            };
+        }
+
         private void ShowSettingsWindow(string? launchSection = null)
         {
             if (_settingsWindow != null && _settingsWindow.IsVisible)
@@ -106,7 +185,8 @@ namespace musicApp
                 return;
             }
 
-            var w = new MiniPlayerWindow { Owner = this };
+            // Not owned: an owned window hides whenever its owner minimizes.
+            var w = new MiniPlayerWindow();
             RestoreMiniPlayerWindowState(w, appSettings.MiniPlayerWindow);
             _miniPlayerWindow = w;
             w.PlayPauseRequested += TitleBarPlayer_PlayPauseRequested;
@@ -141,15 +221,17 @@ namespace musicApp
             _ = settingsManager.UpdateSettingsAsync(s => s.MiniPlayerWindow.IsOpen = true);
         }
 
-        private void RestoreMiniPlayerWindowState(MiniPlayerWindow window, SettingsManager.MiniPlayerWindowStateSettings state)
+        private void RestoreMiniPlayerWindowState(MiniPlayerWindow window, SettingsManager.MiniPlayerWindowStateSettings state) =>
+            PlaceFloatingWindow(window, state.Width, state.Height, state.Left, state.Top);
+
+        /// <summary>Saved position when it is still on a screen, else centered on the main window; then fitted.</summary>
+        private void PlaceFloatingWindow(Window window, double width, double height, double? savedLeft, double? savedTop)
         {
-            // Never placed, or saved fully off every screen: center on the main window, then fit.
-            double left = Left + (ActualWidth - state.Width) / 2;
-            double top = Top + (ActualHeight - state.Height) / 2;
-            if (state is { Left: { } savedLeft, Top: { } savedTop } &&
-                MonitorWorkArea.IsOnScreen(this, savedLeft, savedTop, state.Width, state.Height))
-                (left, top) = (savedLeft, savedTop);
-            if (!MonitorWorkArea.TryFit(this, left, top, state.Width, state.Height,
+            double left = Left + (ActualWidth - width) / 2;
+            double top = Top + (ActualHeight - height) / 2;
+            if (savedLeft is { } l && savedTop is { } t && MonitorWorkArea.IsOnScreen(this, l, t, width, height))
+                (left, top) = (l, t);
+            if (!MonitorWorkArea.TryFit(this, left, top, width, height,
                     new Size(window.MinWidth, window.MinHeight), out var fitted))
                 return;
 
@@ -169,7 +251,7 @@ namespace musicApp
                 return;
 
             _miniPlayerWindow = null;
-            // Closing the app closes owned windows too; shutdown already saved it as open.
+            // Closed by app shutdown, which already saved it as open.
             if (_shutdownCloseFinalized)
                 return;
 
@@ -186,12 +268,7 @@ namespace musicApp
             {
                 Width = saved.Width, Height = saved.Height, Left = saved.Left, Top = saved.Top, IsOpen = isOpen
             };
-            var bounds = window == null ? Rect.Empty
-                : window.WindowState == WindowState.Normal
-                    ? new Rect(window.Left, window.Top, window.Width, window.Height)
-                    : window.RestoreBounds;
-            if (!bounds.IsEmpty && double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
-                double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+            if (window != null && FloatingWindowBounds(window) is { } bounds)
             {
                 state.Width = bounds.Width;
                 state.Height = bounds.Height;
@@ -199,6 +276,19 @@ namespace musicApp
                 state.Top = bounds.Y;
             }
             appSettings.MiniPlayerWindow = state;
+        }
+
+        /// <summary>The window's normal bounds (pre-minimize or pre-maximize ones when it is not normal); null when
+        /// unreadable.</summary>
+        private static Rect? FloatingWindowBounds(Window window)
+        {
+            var bounds = window.WindowState == WindowState.Normal
+                ? new Rect(window.Left, window.Top, window.Width, window.Height)
+                : window.RestoreBounds;
+            return !bounds.IsEmpty && double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
+                   double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height)
+                ? bounds
+                : null;
         }
 
         private void MiniPlayer_SongPlayRequested(object? sender, Song song)

@@ -18,8 +18,19 @@ namespace musicApp
         {
             public WindowStateSettings WindowState { get; set; } = new WindowStateSettings();
             public MiniPlayerWindowStateSettings MiniPlayerWindow { get; set; } = new MiniPlayerWindowStateSettings();
+            public VisualizerWindowStateSettings VisualizerWindow { get; set; } = new VisualizerWindowStateSettings();
             public PlayerSettings Player { get; set; } = new PlayerSettings();
             public string LastActiveView { get; set; } = "Library";
+        }
+
+        /// <summary>Bounds are the windowed size, kept while fullscreen.</summary>
+        public class VisualizerWindowStateSettings
+        {
+            public double Width { get; set; } = 960;
+            public double Height { get; set; } = 540;
+            public double? Left { get; set; }
+            public double? Top { get; set; }
+            public bool IsFullScreen { get; set; }
         }
 
         public class MiniPlayerWindowStateSettings
@@ -112,6 +123,7 @@ namespace musicApp
                         settings.Player ??= new PlayerSettings();
                         settings.WindowState ??= new WindowStateSettings();
                         settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
+                        settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
                         MigrateLegacySidebarWidth(settings.WindowState);
                         return settings;
                     }
@@ -151,6 +163,7 @@ namespace musicApp
                 settings.Player ??= new PlayerSettings();
                 settings.WindowState ??= new WindowStateSettings();
                 settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
+                settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
                 MigrateLegacySidebarWidth(settings.WindowState);
                 return settings;
             }

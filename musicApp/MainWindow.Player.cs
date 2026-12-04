@@ -362,6 +362,9 @@ namespace musicApp
                 case Hotkey.ShortcutAction.ToggleMute:
                     titleBarPlayer.ToggleMute();
                     return true;
+                case Hotkey.ShortcutAction.ToggleVisualizer:
+                    ToggleVisualizerWindow();
+                    return true;
                 default:
                     return false;
             }

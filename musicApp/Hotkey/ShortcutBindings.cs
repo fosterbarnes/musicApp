@@ -21,7 +21,8 @@ namespace musicApp.Hotkey
         CycleRepeat,
         VolumeUp,
         VolumeDown,
-        ToggleMute
+        ToggleMute,
+        ToggleVisualizer
     }
 
     public readonly record struct ShortcutGesture(Key Key, ModifierKeys Modifiers)
@@ -105,7 +106,8 @@ namespace musicApp.Hotkey
             new(ShortcutAction.CycleRepeat, "Repeat Mode", new(Key.R, ModifierKeys.Control)),
             new(ShortcutAction.VolumeUp, "Volume Up", new(Key.Up, ModifierKeys.Control), AllowRepeat: true),
             new(ShortcutAction.VolumeDown, "Volume Down", new(Key.Down, ModifierKeys.Control), AllowRepeat: true),
-            new(ShortcutAction.ToggleMute, "Mute/Unmute", new(Key.M, ModifierKeys.None))
+            new(ShortcutAction.ToggleMute, "Mute/Unmute", new(Key.M, ModifierKeys.None)),
+            new(ShortcutAction.ToggleVisualizer, "Visualizer On/Off", new(Key.T, ModifierKeys.Control))
         };
 
         public static ShortcutDefinition Get(ShortcutAction action) => All.First(d => d.Action == action);

@@ -29,10 +29,17 @@
     <PackageReference Include="z440.atl.core" Version="7.2.0" />
     <PackageReference Include="MetaBrainz.MusicBrainz" Version="8.0.1" />
     <PackageReference Include="MetaBrainz.MusicBrainz.CoverArt" Version="7.1.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="..\.res\svg\*.xaml" Link="Resources\svg\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Visualizer\Shaders\*.hlsl" LogicalName="musicApp.Visualizer.Shaders.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- macOS writes ._ metadata files when editing over the network share -->

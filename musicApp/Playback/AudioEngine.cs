@@ -72,6 +72,12 @@ public sealed class AudioEngine : IDisposable
     public bool IsPlaying => _output?.PlaybackState == PlaybackState.Playing && _pauseGate?.IsOpen != false;
     internal Task PendingArm { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Everything the mixer plays, before volume; outlives output rebuilds.</summary>
+    public SampleRing VisualizerSamples { get; } = new();
+
+    /// <summary>How far the ring runs ahead of the speaker; device latency comes on top.</summary>
+    public TimeSpan OutputLatency => TimeSpan.FromMilliseconds(AudioOutputDeviceFactory.LatencyMs(_settings.Backend));
+
     public float Volume
     {
         get => _volume;
@@ -302,10 +308,10 @@ public sealed class AudioEngine : IDisposable
         mixer.SetCurrent(deck);
         _mixer = mixer;
 
-        ISampleProvider chain = mixer;
+        ISampleProvider chain = new VisualizerTap(mixer, VisualizerSamples);
         _master = null;
         if (_settings.SoftwareVolume)
-            chain = _master = new VolumeSampleProvider(mixer) { Volume = _volume };
+            chain = _master = new VolumeSampleProvider(chain) { Volume = _volume };
         _pauseGate = new PauseGateSampleProvider(chain);
 
         var wave = PlaybackOutputBitsUtil.ApplyToIeeeFloatChain(_settings.Bits, new SampleToWaveProvider(_pauseGate));

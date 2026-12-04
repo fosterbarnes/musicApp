@@ -26,6 +26,8 @@ public sealed class Player : IDisposable
     public bool IsPlaying => _engine.IsPlaying;
     public TimeSpan Position => _engine.Position;
     public TimeSpan Duration => _engine.Duration;
+    public SampleRing VisualizerSamples => _engine.VisualizerSamples;
+    public TimeSpan OutputLatency => _engine.OutputLatency;
 
     public event Action<Song?>? TrackChanged;
     public event Action<Song>? TrackPlayed;

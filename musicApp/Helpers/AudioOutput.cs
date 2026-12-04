@@ -15,23 +15,33 @@ public enum AudioOutputBackend
 
 public static class AudioOutputDeviceFactory
 {
+    private const int WasapiLatencyMs = 50;
+    private const int BufferedLatencyMs = 100;
+
+    /// <summary>How far ahead of the speaker the backend reads samples (its buffer), not counting the device.</summary>
+    public static int LatencyMs(AudioOutputBackend backend) => backend switch
+    {
+        AudioOutputBackend.WasapiShared or AudioOutputBackend.WasapiExclusive => WasapiLatencyMs,
+        _ => BufferedLatencyMs
+    };
+
     public static IWavePlayer Create(AudioOutputBackend backend)
     {
         try
         {
             return backend switch
             {
-                AudioOutputBackend.WasapiExclusive => new WasapiOut(AudioClientShareMode.Exclusive, 50),
-                AudioOutputBackend.DirectSound => new DirectSoundOut(100),
-                AudioOutputBackend.WaveOut => new WaveOutEvent() { DesiredLatency = 100 },
-                _ => new WasapiOut(AudioClientShareMode.Shared, 50)
+                AudioOutputBackend.WasapiExclusive => new WasapiOut(AudioClientShareMode.Exclusive, WasapiLatencyMs),
+                AudioOutputBackend.DirectSound => new DirectSoundOut(BufferedLatencyMs),
+                AudioOutputBackend.WaveOut => new WaveOutEvent() { DesiredLatency = BufferedLatencyMs },
+                _ => new WasapiOut(AudioClientShareMode.Shared, WasapiLatencyMs)
             };
         }
         catch (Exception)
         {
             // Exclusive can fail (device/format); shared WASAPI is the fallback.
             if (backend == AudioOutputBackend.WasapiExclusive)
-                return new WasapiOut(AudioClientShareMode.Shared, 50);
+                return new WasapiOut(AudioClientShareMode.Shared, WasapiLatencyMs);
             throw;
         }
     }

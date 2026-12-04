@@ -252,6 +252,15 @@
                                 <TextBlock Text="Miniplayer" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+
+                        <Button x:Name="btnVisualizer"
+                                Style="{StaticResource SidebarNavigationButton}"
+                                Click="BtnVisualizer_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Waveform" VerticalAlignment="Center" Margin="{StaticResource Right10-thk}"/>
+                                <TextBlock Text="Visualizer" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 

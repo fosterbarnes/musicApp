@@ -326,6 +326,10 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0"
@@ -510,6 +514,100 @@
                                 <ComboBoxItem Content="24-bit" Tag="Pcm24" />
                                 <ComboBoxItem Content="32-bit float" Tag="IeeeFloat" />
                             </ComboBox>
+
+                            <Separator Grid.Row="9"
+                                       Grid.ColumnSpan="2"
+                                       Margin="{StaticResource SettingsGeneralDividerMargin-thk}"
+                                       Background="{StaticResource BorderDefault-brush}" />
+
+                            <TextBlock Grid.Row="10"
+                                       Grid.Column="0"
+                                       Text="Visualizer sensitivity"
+                                       Style="{StaticResource FieldLabelStyle}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Row="10"
+                                        Grid.Column="1"
+                                        Margin="{StaticResource FieldRowGap-thk}"
+                                        Orientation="Horizontal">
+                                <Slider x:Name="VisualizerSensitivitySlider"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        Width="{StaticResource SettingsPlaybackCrossfadeSliderWidth-size}"
+                                        VerticalAlignment="Center"
+                                        IsMoveToPointEnabled="True"
+                                        Style="{StaticResource CustomVolumeSlider}"
+                                        Foreground="{StaticResource AccentPrimary-brush}"
+                                        Background="Transparent"
+                                        ToolTip="Higher draws the wave larger and lets quieter music move the picture"
+                                        ValueChanged="VisualizerSetting_Changed" />
+                                <TextBlock Style="{StaticResource SettingsPlaybackAuxTextStyle}"
+                                           VerticalAlignment="Center"
+                                           Margin="{StaticResource Left10-thk}"
+                                           Text="{Binding ElementName=VisualizerSensitivitySlider, Path=Value, StringFormat={}{0:0}}" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="11"
+                                       Grid.Column="0"
+                                       Text="Visualizer smoothing"
+                                       Style="{StaticResource FieldLabelStyle}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Row="11"
+                                        Grid.Column="1"
+                                        Margin="{StaticResource FieldRowGap-thk}"
+                                        Orientation="Horizontal">
+                                <Slider x:Name="VisualizerSmoothingSlider"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        Width="{StaticResource SettingsPlaybackCrossfadeSliderWidth-size}"
+                                        VerticalAlignment="Center"
+                                        IsMoveToPointEnabled="True"
+                                        Style="{StaticResource CustomVolumeSlider}"
+                                        Foreground="{StaticResource AccentPrimary-brush}"
+                                        Background="Transparent"
+                                        ToolTip="Higher makes the motion settle more slowly after a hit"
+                                        ValueChanged="VisualizerSetting_Changed" />
+                                <TextBlock Style="{StaticResource SettingsPlaybackAuxTextStyle}"
+                                           VerticalAlignment="Center"
+                                           Margin="{StaticResource Left10-thk}"
+                                           Text="{Binding ElementName=VisualizerSmoothingSlider, Path=Value, StringFormat={}{0:0}}" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="12"
+                                       Grid.Column="0"
+                                       Text="Visualizer layers"
+                                       Style="{StaticResource FieldLabelStyle}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Top"
+                                       Margin="{StaticResource Top2-thk}" />
+                            <StackPanel Grid.Row="12"
+                                        Grid.Column="1"
+                                        Margin="{StaticResource FieldRowGap-thk}">
+                                <CheckBox x:Name="VisualizerTrailsCheckBox"
+                                          Content="Trails"
+                                          ToolTip="Off shows only the live wave, with nothing left behind"
+                                          Foreground="{StaticResource TextPrimary-brush}"
+                                          Checked="VisualizerSetting_Changed"
+                                          Unchecked="VisualizerSetting_Changed" />
+                                <CheckBox x:Name="VisualizerTrackInfoCheckBox"
+                                          Margin="{StaticResource Top8-thk}"
+                                          Content="Track info"
+                                          ToolTip="Shows the title, artist and album for a few seconds when a song starts"
+                                          Foreground="{StaticResource TextPrimary-brush}"
+                                          Checked="VisualizerSetting_Changed"
+                                          Unchecked="VisualizerSetting_Changed" />
+                                <CheckBox x:Name="VisualizerFrameRateCheckBox"
+                                          Margin="{StaticResource Top8-thk}"
+                                          Content="Frame rate"
+                                          Foreground="{StaticResource TextPrimary-brush}"
+                                          Checked="VisualizerSetting_Changed"
+                                          Unchecked="VisualizerSetting_Changed" />
+                            </StackPanel>
                         </Grid>
                     </ScrollViewer>
                 </Grid>

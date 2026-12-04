@@ -38,6 +38,7 @@ namespace musicApp.Views
         private bool _themeDonationLinksCheckLoading;
         private bool _libraryAlbumArtScanGuiBusy;
         private bool _generalFontUiLoading;
+        private bool _visualizerUiLoading = true; // sliders raise ValueChanged during InitializeComponent
         private bool _generalUIFontSizeTextLoading;
 
         private readonly ObservableCollection<KeyboardShortcutRow> _shortcutRows = new();
@@ -550,6 +551,20 @@ namespace musicApp.Views
                 _playbackAudioOutputUiLoading = false;
             }
 
+            _visualizerUiLoading = true;
+            try
+            {
+                VisualizerSensitivitySlider.Value = _preferences.Visualizer.Sensitivity;
+                VisualizerSmoothingSlider.Value = _preferences.Visualizer.Smoothing;
+                VisualizerTrailsCheckBox.IsChecked = _preferences.Visualizer.Trails;
+                VisualizerTrackInfoCheckBox.IsChecked = _preferences.Visualizer.TrackInfo;
+                VisualizerFrameRateCheckBox.IsChecked = _preferences.Visualizer.ShowFrameRate;
+            }
+            finally
+            {
+                _visualizerUiLoading = false;
+            }
+
             _themeDonationLinksCheckLoading = true;
             try
             {
@@ -881,6 +896,27 @@ namespace musicApp.Views
                 _preferences.Playback.OutputBits = PlaybackOutputBitsUtil.Default;
 
             _preferences.Theme.ShowDonationLinks = ThemeShowDonationLinksCheckBox.IsChecked == true;
+            ReadVisualizerUi();
+        }
+
+        private void ReadVisualizerUi()
+        {
+            var visualizer = _preferences.Visualizer;
+            visualizer.Sensitivity = (int)Math.Round(VisualizerSensitivitySlider.Value);
+            visualizer.Smoothing = (int)Math.Round(VisualizerSmoothingSlider.Value);
+            visualizer.Trails = VisualizerTrailsCheckBox.IsChecked == true;
+            visualizer.TrackInfo = VisualizerTrackInfoCheckBox.IsChecked == true;
+            visualizer.ShowFrameRate = VisualizerFrameRateCheckBox.IsChecked == true;
+        }
+
+        private void VisualizerSetting_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_visualizerUiLoading)
+                return;
+            PreferencesManager.EnsureInitialized(_preferences);
+            ReadVisualizerUi();
+            PreferencesManager.Instance.SavePreferencesSync(_preferences);
+            NotifyMainWindowIfOwner();
         }
 
         private void UpdateGeneralFontPreview()
@@ -1201,6 +1237,7 @@ namespace musicApp.Views
                 main.ApplyPlaybackPreferences();
                 main.ApplyShortcutPreferences();
                 main.ApplyAutoAddPreferences();
+                main.ApplyVisualizerPreferences();
             }
         }
 

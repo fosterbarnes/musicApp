@@ -73,6 +73,7 @@ namespace musicApp
             ApplyPlaybackPreferences();
             ApplyShortcutPreferences();
             ApplyAutoAddPreferences();
+            ApplyVisualizerPreferences();
             _ = titleBarPlayer.ReloadPlayerSettingsFromDiskAsync();
         }
 

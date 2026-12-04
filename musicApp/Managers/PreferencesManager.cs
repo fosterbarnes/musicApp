@@ -34,6 +34,22 @@ namespace musicApp
             public LibraryPreferences Library { get; set; } = new LibraryPreferences();
             public ThemePreferences Theme { get; set; } = new ThemePreferences();
             public ShortcutPreferences Shortcuts { get; set; } = new ShortcutPreferences();
+            public VisualizerPreferences Visualizer { get; set; } = new VisualizerPreferences();
+        }
+
+        public class VisualizerPreferences
+        {
+            public const int ScaleMax = 100;
+
+            /// <summary>0..100: higher draws the wave larger and lets quieter music push the picture.</summary>
+            public int Sensitivity { get; set; } = 50;
+
+            /// <summary>0..100: higher makes the motion settle more slowly after a hit.</summary>
+            public int Smoothing { get; set; } = 50;
+
+            public bool Trails { get; set; } = true;
+            public bool TrackInfo { get; set; } = true;
+            public bool ShowFrameRate { get; set; }
         }
 
         public class ShortcutPreferences
@@ -233,6 +249,9 @@ namespace musicApp
             preferences.Library ??= new LibraryPreferences();
             preferences.Theme ??= new ThemePreferences();
             preferences.Shortcuts ??= new ShortcutPreferences();
+            preferences.Visualizer ??= new VisualizerPreferences();
+            preferences.Visualizer.Sensitivity = Math.Clamp(preferences.Visualizer.Sensitivity, 0, VisualizerPreferences.ScaleMax);
+            preferences.Visualizer.Smoothing = Math.Clamp(preferences.Visualizer.Smoothing, 0, VisualizerPreferences.ScaleMax);
             preferences.Shortcuts.Bindings ??= new Dictionary<string, string>();
             NormalizeShortcutBindings(preferences.Shortcuts.Bindings);
             preferences.Library.AutoAddFolder ??= "";
@@ -263,7 +282,8 @@ namespace musicApp
                 Playback = new PlaybackPreferences(),
                 Library = new LibraryPreferences(),
                 Theme = new ThemePreferences(),
-                Shortcuts = new ShortcutPreferences()
+                Shortcuts = new ShortcutPreferences(),
+                Visualizer = new VisualizerPreferences()
             };
         }
 
