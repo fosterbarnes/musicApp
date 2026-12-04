@@ -22,7 +22,9 @@ namespace musicApp.Hotkey
         VolumeUp,
         VolumeDown,
         ToggleMute,
-        ToggleVisualizer
+        ToggleVisualizer,
+        ToggleFractalVisualizer,
+        ToggleJuliaVisualizer
     }
 
     public readonly record struct ShortcutGesture(Key Key, ModifierKeys Modifiers)
@@ -107,7 +109,11 @@ namespace musicApp.Hotkey
             new(ShortcutAction.VolumeUp, "Volume Up", new(Key.Up, ModifierKeys.Control), AllowRepeat: true),
             new(ShortcutAction.VolumeDown, "Volume Down", new(Key.Down, ModifierKeys.Control), AllowRepeat: true),
             new(ShortcutAction.ToggleMute, "Mute/Unmute", new(Key.M, ModifierKeys.None)),
-            new(ShortcutAction.ToggleVisualizer, "Visualizer On/Off", new(Key.T, ModifierKeys.Control))
+            new(ShortcutAction.ToggleVisualizer, "Visualizer On/Off", new(Key.T, ModifierKeys.Control)),
+            new(ShortcutAction.ToggleFractalVisualizer, "Fractal Visualizer On/Off",
+                new(Key.T, ModifierKeys.Control | ModifierKeys.Shift)),
+            new(ShortcutAction.ToggleJuliaVisualizer, "Julia Zoom On/Off",
+                new(Key.J, ModifierKeys.Control | ModifierKeys.Shift))
         };
 
         public static ShortcutDefinition Get(ShortcutAction action) => All.First(d => d.Action == action);

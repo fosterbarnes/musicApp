@@ -8,7 +8,7 @@ namespace musicApp.Visualizer;
 /// What is drawn each frame: the old picture streams along the current flow, the live waveform is drawn into it,
 /// and the whole thing is colored through the current palette. Lives and dies with one <see cref="GpuSurface"/>.
 /// </summary>
-internal sealed class VisualizerScene : IDisposable
+internal sealed class VisualizerScene : IVisualizerScene
 {
     private const int BassBands = 6; // the bands below ~100 Hz
     private const float FieldHeight = 720f; // the picture is drawn at about this height and scaled up, like a CRT

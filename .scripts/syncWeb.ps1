@@ -30,6 +30,14 @@ foreach ($download in $downloads) {
     $html = $html.Remove($match.Index, $match.Length).Insert($match.Index, $download.Url)
 }
 
+$releasePattern = '<a class="home-release" href="[^"]+" title="Release notes">[^<]+</a>'
+if (-not [regex]::IsMatch($html, $releasePattern)) {
+    throw 'Website release link not found'
+}
+$releaseUrl = "https://github.com/fosterbarnes/musicApp/releases/tag/$releaseTag"
+$releaseLink = "<a class=`"home-release`" href=`"$releaseUrl`" title=`"Release notes`">$releaseTag</a>"
+$html = [regex]::Replace($html, $releasePattern, $releaseLink.Replace('$', '$$'))
+
 if ($html -ne $originalHtml) {
     writeFileNoBom -LiteralPath $siteIndex -Content $html
 }

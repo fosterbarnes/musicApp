@@ -20,14 +20,17 @@ public sealed class VisualizerHost : HwndHost
     private const int HtTransparent = -1;
 
     private readonly Player _player;
+    private readonly VisualizerStyle _style;
     private Vector3[]? _albumColors;
     private string _trackInfo;
     private VisualizerOptions _options;
     private VisualizerRenderer? _renderer;
 
-    public VisualizerHost(Player player, Vector3[]? albumColors, string trackInfo, VisualizerOptions options)
+    public VisualizerHost(Player player, VisualizerStyle style, Vector3[]? albumColors, string trackInfo,
+        VisualizerOptions options)
     {
         _player = player;
+        _style = style;
         _albumColors = albumColors;
         _trackInfo = trackInfo;
         _options = options;
@@ -58,7 +61,7 @@ public sealed class VisualizerHost : HwndHost
             throw new Win32Exception(Marshal.GetLastWin32Error());
 
         var dispatcher = Dispatcher;
-        _renderer = new VisualizerRenderer(hwnd, _player.VisualizerSamples, () => _player.OutputLatency,
+        _renderer = new VisualizerRenderer(hwnd, _style, _player.VisualizerSamples, () => _player.OutputLatency,
             _albumColors, _trackInfo, _options);
         _renderer.Failed += ex => dispatcher.BeginInvoke(() => Failed?.Invoke(ex), DispatcherPriority.Normal);
         _renderer.Start();

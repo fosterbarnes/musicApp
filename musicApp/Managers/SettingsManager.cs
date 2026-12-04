@@ -19,6 +19,8 @@ namespace musicApp
             public WindowStateSettings WindowState { get; set; } = new WindowStateSettings();
             public MiniPlayerWindowStateSettings MiniPlayerWindow { get; set; } = new MiniPlayerWindowStateSettings();
             public VisualizerWindowStateSettings VisualizerWindow { get; set; } = new VisualizerWindowStateSettings();
+            public VisualizerWindowStateSettings FractalVisualizerWindow { get; set; } = new VisualizerWindowStateSettings();
+            public VisualizerWindowStateSettings JuliaVisualizerWindow { get; set; } = new VisualizerWindowStateSettings();
             public PlayerSettings Player { get; set; } = new PlayerSettings();
             public string LastActiveView { get; set; } = "Library";
         }
@@ -124,6 +126,8 @@ namespace musicApp
                         settings.WindowState ??= new WindowStateSettings();
                         settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
                         settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
+                        settings.FractalVisualizerWindow ??= new VisualizerWindowStateSettings();
+                        settings.JuliaVisualizerWindow ??= new VisualizerWindowStateSettings();
                         MigrateLegacySidebarWidth(settings.WindowState);
                         return settings;
                     }
@@ -164,6 +168,8 @@ namespace musicApp
                 settings.WindowState ??= new WindowStateSettings();
                 settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
                 settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
+                settings.FractalVisualizerWindow ??= new VisualizerWindowStateSettings();
+                settings.JuliaVisualizerWindow ??= new VisualizerWindowStateSettings();
                 MigrateLegacySidebarWidth(settings.WindowState);
                 return settings;
             }

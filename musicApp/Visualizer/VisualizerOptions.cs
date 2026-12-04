@@ -3,7 +3,9 @@ using System;
 namespace musicApp.Visualizer;
 
 /// <summary>The user's visualizer settings in the form the renderer uses. Immutable: swapped whole across threads.</summary>
-public sealed record VisualizerOptions(float Sensitivity, float Smoothing, bool Trails, bool TrackInfo, bool ShowFrameRate)
+/// <param name="FractalQuality">0 Low, 1 Medium, 2 High (fractal visualizer and Julia zoom only).</param>
+public sealed record VisualizerOptions(float Sensitivity, float Smoothing, bool Trails, bool TrackInfo, bool ShowFrameRate,
+    int FractalQuality)
 {
     // Sensitivity 0..1 narrows how many dB below the loudest band still shows (64 dB down to 32 dB) and draws the
     // wave larger.
@@ -16,14 +18,15 @@ public sealed record VisualizerOptions(float Sensitivity, float Smoothing, bool 
     private const float FastestRelease = 0.08f;
     private const float ReleaseRange = 10f;
 
-    public static VisualizerOptions Default { get; } = new(0.5f, 0.5f, true, true, false);
+    public static VisualizerOptions Default { get; } = new(0.5f, 0.5f, true, true, false, 2);
 
     public static VisualizerOptions From(PreferencesManager.VisualizerPreferences preferences) => new(
         (float)preferences.Sensitivity / PreferencesManager.VisualizerPreferences.ScaleMax,
         (float)preferences.Smoothing / PreferencesManager.VisualizerPreferences.ScaleMax,
         preferences.Trails,
         preferences.TrackInfo,
-        preferences.ShowFrameRate);
+        preferences.ShowFrameRate,
+        preferences.FractalQuality);
 
     public float DynamicRangeDb => RangeAtLeastSensitive + (RangeAtMostSensitive - RangeAtLeastSensitive) * Sensitivity;
 

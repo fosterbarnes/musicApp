@@ -27,6 +27,12 @@
     <Compile Include="..\musicApp\Visualizer\ClassicPresets.cs" Link="Linked\ClassicPresets.cs" />
     <Compile Include="..\musicApp\Visualizer\PresetDirector.cs" Link="Linked\PresetDirector.cs" />
     <Compile Include="..\musicApp\Visualizer\WaveTrace.cs" Link="Linked\WaveTrace.cs" />
+    <Compile Include="..\musicApp\Visualizer\FlameMath.cs" Link="Linked\FlameMath.cs" />
+    <Compile Include="..\musicApp\Visualizer\FlameGenome.cs" Link="Linked\FlameGenome.cs" />
+    <Compile Include="..\musicApp\Visualizer\FractalDirector.cs" Link="Linked\FractalDirector.cs" />
+    <Compile Include="..\musicApp\Visualizer\JuliaMath.cs" Link="Linked\JuliaMath.cs" />
+    <Compile Include="..\musicApp\Visualizer\JuliaTarget.cs" Link="Linked\JuliaTarget.cs" />
+    <Compile Include="..\musicApp\Visualizer\JuliaDirector.cs" Link="Linked\JuliaDirector.cs" />
   </ItemGroup>
 
 </Project>

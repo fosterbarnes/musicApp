@@ -1,11 +1,6 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-  xmlns:xhtml="http://www.w3.org/1999/xhtml">
+<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://musicapp.info/</loc>
-  </url><url>
-    <loc>https://musicapp.info/categories/</loc>
-  </url><url>
-    <loc>https://musicapp.info/tags/</loc>
   </url>
 </urlset>

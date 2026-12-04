@@ -330,6 +330,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0"
@@ -608,6 +609,25 @@
                                           Checked="VisualizerSetting_Changed"
                                           Unchecked="VisualizerSetting_Changed" />
                             </StackPanel>
+
+                            <TextBlock Grid.Row="13"
+                                       Grid.Column="0"
+                                       Text="Fractal quality"
+                                       Style="{StaticResource FieldLabelStyle}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                            <ComboBox x:Name="VisualizerFractalQualityComboBox"
+                                      Grid.Row="13"
+                                      Grid.Column="1"
+                                      Margin="{StaticResource FieldRowGap-thk}"
+                                      Style="{StaticResource DarkFieldComboBoxStyle}"
+                                      HorizontalAlignment="Stretch"
+                                      ToolTip="Fractal Visualizer and Julia Zoom: lower draws less detail at a lower resolution, for slower graphics cards"
+                                      SelectionChanged="VisualizerSetting_Changed">
+                                <ComboBoxItem Content="Low" />
+                                <ComboBoxItem Content="Medium" />
+                                <ComboBoxItem Content="High" />
+                            </ComboBox>
                         </Grid>
                     </ScrollViewer>
                 </Grid>

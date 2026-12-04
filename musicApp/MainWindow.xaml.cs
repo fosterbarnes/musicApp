@@ -87,6 +87,8 @@ namespace musicApp
         private SettingsView? _settingsWindow;
         private MiniPlayerWindow? _miniPlayerWindow;
         private Visualizer.VisualizerWindow? _visualizerWindow;
+        private Visualizer.VisualizerWindow? _fractalVisualizerWindow;
+        private Visualizer.VisualizerWindow? _juliaVisualizerWindow;
 
         // ===========================================
         // HOTKEY MANAGEMENT
@@ -2207,6 +2209,8 @@ namespace musicApp
                 // The miniplayer and visualizer are not owned, so they would otherwise keep the app running.
                 _miniPlayerWindow?.Close();
                 _visualizerWindow?.Close();
+                _fractalVisualizerWindow?.Close();
+                _juliaVisualizerWindow?.Close();
                 base.OnClosing(e);
                 return;
             }
@@ -2231,7 +2235,11 @@ namespace musicApp
                     CaptureMiniPlayerWindowState(_miniPlayerWindow, isOpen: _miniPlayerWindow != null);
                     var miniPlayer = appSettings.MiniPlayerWindow;
                     CaptureVisualizerWindowState(_visualizerWindow);
+                    CaptureVisualizerWindowState(_fractalVisualizerWindow);
+                    CaptureVisualizerWindowState(_juliaVisualizerWindow);
                     var visualizer = appSettings.VisualizerWindow;
+                    var fractalVisualizer = appSettings.FractalVisualizerWindow;
+                    var juliaVisualizer = appSettings.JuliaVisualizerWindow;
                     appSettings.LastActiveView = lastView;
 
                     await settingsManager.UpdateSettingsAsync(s =>
@@ -2244,6 +2252,8 @@ namespace musicApp
                         CopyWindowBounds(bounds, s.WindowState);
                         s.MiniPlayerWindow = miniPlayer;
                         s.VisualizerWindow = visualizer;
+                        s.FractalVisualizerWindow = fractalVisualizer;
+                        s.JuliaVisualizerWindow = juliaVisualizer;
                     }).ConfigureAwait(true);
                 }
                 catch (Exception ex)

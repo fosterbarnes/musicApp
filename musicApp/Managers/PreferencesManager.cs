@@ -50,6 +50,11 @@ namespace musicApp
             public bool Trails { get; set; } = true;
             public bool TrackInfo { get; set; } = true;
             public bool ShowFrameRate { get; set; }
+
+            public const int FractalQualityMax = 2;
+
+            /// <summary>0 Low, 1 Medium, 2 High: resolution and detail of the fractal visualizer and Julia zoom.</summary>
+            public int FractalQuality { get; set; } = FractalQualityMax;
         }
 
         public class ShortcutPreferences
@@ -252,6 +257,8 @@ namespace musicApp
             preferences.Visualizer ??= new VisualizerPreferences();
             preferences.Visualizer.Sensitivity = Math.Clamp(preferences.Visualizer.Sensitivity, 0, VisualizerPreferences.ScaleMax);
             preferences.Visualizer.Smoothing = Math.Clamp(preferences.Visualizer.Smoothing, 0, VisualizerPreferences.ScaleMax);
+            preferences.Visualizer.FractalQuality =
+                Math.Clamp(preferences.Visualizer.FractalQuality, 0, VisualizerPreferences.FractalQualityMax);
             preferences.Shortcuts.Bindings ??= new Dictionary<string, string>();
             NormalizeShortcutBindings(preferences.Shortcuts.Bindings);
             preferences.Library.AutoAddFolder ??= "";

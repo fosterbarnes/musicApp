@@ -144,6 +144,21 @@ public static class ClassicPresets
         Fill(stops, palette);
     }
 
+    /// <summary>
+    /// <paramref name="ramp"/> from <paramref name="from"/> (the share of its dark end left out) up to its bright
+    /// end and back down, so a palette indexed by a rolling position loops without a seam.
+    /// </summary>
+    public static void MirrorLoop(ReadOnlySpan<Vector4> ramp, Span<Vector4> target, float from)
+    {
+        int last = ramp.Length - 1;
+        for (int i = 0; i < target.Length; i++)
+        {
+            float u = (float)i / target.Length;
+            float along = from + (1f - from) * (1f - MathF.Abs(2f * u - 1f));
+            target[i] = ramp[(int)MathF.Round(along * last)];
+        }
+    }
+
     private static PaletteStop[] Ramp(params (float At, float R, float G, float B)[] stops) =>
         Array.ConvertAll(stops, s => new PaletteStop(s.At, new Vector3(s.R, s.G, s.B)));
 

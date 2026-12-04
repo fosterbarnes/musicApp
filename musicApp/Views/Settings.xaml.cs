@@ -559,6 +559,7 @@ namespace musicApp.Views
                 VisualizerTrailsCheckBox.IsChecked = _preferences.Visualizer.Trails;
                 VisualizerTrackInfoCheckBox.IsChecked = _preferences.Visualizer.TrackInfo;
                 VisualizerFrameRateCheckBox.IsChecked = _preferences.Visualizer.ShowFrameRate;
+                VisualizerFractalQualityComboBox.SelectedIndex = _preferences.Visualizer.FractalQuality;
             }
             finally
             {
@@ -907,6 +908,8 @@ namespace musicApp.Views
             visualizer.Trails = VisualizerTrailsCheckBox.IsChecked == true;
             visualizer.TrackInfo = VisualizerTrackInfoCheckBox.IsChecked == true;
             visualizer.ShowFrameRate = VisualizerFrameRateCheckBox.IsChecked == true;
+            if (VisualizerFractalQualityComboBox.SelectedIndex >= 0)
+                visualizer.FractalQuality = VisualizerFractalQualityComboBox.SelectedIndex;
         }
 
         private void VisualizerSetting_Changed(object sender, RoutedEventArgs e)

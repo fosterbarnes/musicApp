@@ -80,45 +80,101 @@ namespace musicApp
 
         private void BtnMiniPlayer_Click(object sender, RoutedEventArgs e) => ShowMiniPlayerWindow();
 
-        private void BtnVisualizer_Click(object sender, RoutedEventArgs e) => ShowVisualizerWindow();
+        private void BtnVisualizer_Click(object sender, RoutedEventArgs e) =>
+            ShowVisualizerWindow(Visualizer.VisualizerStyle.Classic);
 
-        private void ToggleVisualizerWindow()
+        private void BtnFractalVisualizer_Click(object sender, RoutedEventArgs e) =>
+            ShowVisualizerWindow(Visualizer.VisualizerStyle.Fractal);
+
+        private void BtnJuliaVisualizer_Click(object sender, RoutedEventArgs e) =>
+            ShowVisualizerWindow(Visualizer.VisualizerStyle.Julia);
+
+        private void ToggleVisualizerWindow(Visualizer.VisualizerStyle style)
         {
-            if (_visualizerWindow != null)
-                _visualizerWindow.Close();
+            if (VisualizerWindowFor(style) is { } open)
+                open.Close();
             else
-                ShowVisualizerWindow();
+                ShowVisualizerWindow(style);
         }
 
-        private void ShowVisualizerWindow()
+        private void ShowVisualizerWindow(Visualizer.VisualizerStyle style)
         {
-            if (_visualizerWindow != null)
+            if (VisualizerWindowFor(style) is { } open)
             {
-                _visualizerWindow.Activate();
+                open.Activate();
                 return;
             }
 
             // Not owned, like the miniplayer, so minimizing the main window leaves it up.
-            var state = appSettings.VisualizerWindow;
-            var w = new Visualizer.VisualizerWindow(_player, LoadVisualizerOptions());
+            var state = VisualizerStateFor(style);
+            var w = new Visualizer.VisualizerWindow(_player, style, LoadVisualizerOptions());
             PlaceFloatingWindow(w, state.Width, state.Height, state.Left, state.Top);
-            _visualizerWindow = w;
+            SetVisualizerWindow(style, w);
             _localHotkeys.Attach(w, IsVisualizerShortcut);
             // RestoreBounds (the windowed size while fullscreen) is gone by Closed, so read it while closing.
             w.Closing += (_, _) => CaptureVisualizerWindowState(w);
             w.Closed += VisualizerWindow_Closed;
-            w.RenderFailed += ex =>
-                MessageDialog.Show(this, "Visualizer", $"The visualizer stopped: {ex.Message}", MessageDialog.Buttons.Ok);
+            w.RenderFailed += ex => MessageDialog.Show(this, w.Title, $"The visualizer stopped: {ex.Message}",
+                MessageDialog.Buttons.Ok);
             w.Show();
             if (state.IsFullScreen)
                 w.SetFullScreen(true);
+        }
+
+        private Visualizer.VisualizerWindow? VisualizerWindowFor(Visualizer.VisualizerStyle style) => style switch
+        {
+            Visualizer.VisualizerStyle.Fractal => _fractalVisualizerWindow,
+            Visualizer.VisualizerStyle.Julia => _juliaVisualizerWindow,
+            _ => _visualizerWindow
+        };
+
+        private void SetVisualizerWindow(Visualizer.VisualizerStyle style, Visualizer.VisualizerWindow? window)
+        {
+            switch (style)
+            {
+                case Visualizer.VisualizerStyle.Fractal:
+                    _fractalVisualizerWindow = window;
+                    break;
+                case Visualizer.VisualizerStyle.Julia:
+                    _juliaVisualizerWindow = window;
+                    break;
+                default:
+                    _visualizerWindow = window;
+                    break;
+            }
+        }
+
+        private SettingsManager.VisualizerWindowStateSettings VisualizerStateFor(Visualizer.VisualizerStyle style) =>
+            style switch
+            {
+                Visualizer.VisualizerStyle.Fractal => appSettings.FractalVisualizerWindow,
+                Visualizer.VisualizerStyle.Julia => appSettings.JuliaVisualizerWindow,
+                _ => appSettings.VisualizerWindow
+            };
+
+        private static void SetVisualizerState(SettingsManager.AppSettings settings, Visualizer.VisualizerStyle style,
+            SettingsManager.VisualizerWindowStateSettings state)
+        {
+            switch (style)
+            {
+                case Visualizer.VisualizerStyle.Fractal:
+                    settings.FractalVisualizerWindow = state;
+                    break;
+                case Visualizer.VisualizerStyle.Julia:
+                    settings.JuliaVisualizerWindow = state;
+                    break;
+                default:
+                    settings.VisualizerWindow = state;
+                    break;
+            }
         }
 
         // Playback keys work over the visualizer; keys that act on the library selection do not.
         private static bool IsVisualizerShortcut(Hotkey.ShortcutAction action) => action is
             Hotkey.ShortcutAction.PlayPause or Hotkey.ShortcutAction.PreviousTrack or Hotkey.ShortcutAction.NextTrack or
             Hotkey.ShortcutAction.ToggleShuffle or Hotkey.ShortcutAction.CycleRepeat or Hotkey.ShortcutAction.VolumeUp or
-            Hotkey.ShortcutAction.VolumeDown or Hotkey.ShortcutAction.ToggleMute or Hotkey.ShortcutAction.ToggleVisualizer;
+            Hotkey.ShortcutAction.VolumeDown or Hotkey.ShortcutAction.ToggleMute or Hotkey.ShortcutAction.ToggleVisualizer or
+            Hotkey.ShortcutAction.ToggleFractalVisualizer or Hotkey.ShortcutAction.ToggleJuliaVisualizer;
 
         private static Visualizer.VisualizerOptions LoadVisualizerOptions()
         {
@@ -127,29 +183,35 @@ namespace musicApp
             return Visualizer.VisualizerOptions.From(prefs.Visualizer);
         }
 
-        public void ApplyVisualizerPreferences() => _visualizerWindow?.SetOptions(LoadVisualizerOptions());
+        public void ApplyVisualizerPreferences()
+        {
+            var options = LoadVisualizerOptions();
+            _visualizerWindow?.SetOptions(options);
+            _fractalVisualizerWindow?.SetOptions(options);
+            _juliaVisualizerWindow?.SetOptions(options);
+        }
 
         private async void VisualizerWindow_Closed(object? sender, EventArgs e)
         {
-            if (sender is not Visualizer.VisualizerWindow window || !ReferenceEquals(_visualizerWindow, window))
+            if (sender is not Visualizer.VisualizerWindow window || !ReferenceEquals(VisualizerWindowFor(window.Kind), window))
                 return;
 
-            _visualizerWindow = null;
+            SetVisualizerWindow(window.Kind, null);
             // Closed by app shutdown, which saves it with everything else.
             if (_shutdownCloseFinalized)
                 return;
 
-            var visualizer = appSettings.VisualizerWindow;
-            await settingsManager.UpdateSettingsAsync(s => s.VisualizerWindow = visualizer);
+            var state = VisualizerStateFor(window.Kind);
+            await settingsManager.UpdateSettingsAsync(s => SetVisualizerState(s, window.Kind, state));
         }
 
         private void CaptureVisualizerWindowState(Visualizer.VisualizerWindow? window)
         {
             if (window == null)
                 return;
-            var saved = appSettings.VisualizerWindow;
+            var saved = VisualizerStateFor(window.Kind);
             var bounds = FloatingWindowBounds(window);
-            appSettings.VisualizerWindow = new SettingsManager.VisualizerWindowStateSettings
+            var state = new SettingsManager.VisualizerWindowStateSettings
             {
                 Width = bounds?.Width ?? saved.Width,
                 Height = bounds?.Height ?? saved.Height,
@@ -157,6 +219,7 @@ namespace musicApp
                 Top = bounds?.Y ?? saved.Top,
                 IsFullScreen = window.IsFullScreen
             };
+            SetVisualizerState(appSettings, window.Kind, state);
         }
 
         private void ShowSettingsWindow(string? launchSection = null)

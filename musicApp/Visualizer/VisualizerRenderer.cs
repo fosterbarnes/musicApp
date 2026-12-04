@@ -23,16 +23,18 @@ internal sealed class VisualizerRenderer : IDisposable
     private readonly IntPtr _hwnd;
     private readonly SampleRing _samples;
     private readonly Func<TimeSpan> _outputLatency;
+    private readonly VisualizerStyle _style;
     private readonly Thread _thread;
     private AlbumColors _albumColors; // swapped whole from the UI thread, read whole here
     private VisualizerOptions _options; // same
     private string _trackInfo; // same
     private volatile bool _stopping;
 
-    public VisualizerRenderer(IntPtr hwnd, SampleRing samples, Func<TimeSpan> outputLatency, Vector3[]? albumColors,
-        string trackInfo, VisualizerOptions options)
+    public VisualizerRenderer(IntPtr hwnd, VisualizerStyle style, SampleRing samples, Func<TimeSpan> outputLatency,
+        Vector3[]? albumColors, string trackInfo, VisualizerOptions options)
     {
         _hwnd = hwnd;
+        _style = style;
         _samples = samples;
         _outputLatency = outputLatency;
         _albumColors = new AlbumColors(albumColors);
@@ -72,7 +74,7 @@ internal sealed class VisualizerRenderer : IDisposable
         long lastWritten = -1;
         double writtenAt = 0;
         GpuSurface? surface = null;
-        VisualizerScene? scene = null;
+        IVisualizerScene? scene = null;
         AlbumColors? sceneColors = null;
         string shownTrack = string.Empty;
         double trackShownAt = double.NegativeInfinity;
@@ -108,7 +110,12 @@ internal sealed class VisualizerRenderer : IDisposable
                     {
                         sceneColors = Volatile.Read(ref _albumColors);
                         surface = new GpuSurface(_hwnd, new Color4(1f, 1f, 1f, 0.6f));
-                        scene = new VisualizerScene(surface, sceneColors.Colors);
+                        scene = _style switch
+                        {
+                            VisualizerStyle.Fractal => new FractalScene(surface, sceneColors.Colors),
+                            VisualizerStyle.Julia => new JuliaScene(surface, sceneColors.Colors),
+                            _ => new VisualizerScene(surface, sceneColors.Colors)
+                        };
                     }
                     var colors = Volatile.Read(ref _albumColors);
                     if (!ReferenceEquals(colors, sceneColors))

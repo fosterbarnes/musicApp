@@ -261,6 +261,24 @@
                                 <TextBlock Text="Visualizer" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+
+                        <Button x:Name="btnFractalVisualizer"
+                                Style="{StaticResource SidebarNavigationButton}"
+                                Click="BtnFractalVisualizer_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Snowflake" VerticalAlignment="Center" Margin="{StaticResource Right10-thk}"/>
+                                <TextBlock Text="Fractal Visualizer" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="btnJuliaVisualizer"
+                                Style="{StaticResource SidebarNavigationButton}"
+                                Click="BtnJuliaVisualizer_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="Infinity" VerticalAlignment="Center" Margin="{StaticResource Right10-thk}"/>
+                                <TextBlock Text="Julia Zoom" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 

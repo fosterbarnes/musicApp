@@ -20,16 +20,22 @@ public sealed class VisualizerWindow : Window
     private readonly DispatcherTimer _cursorTimer;
     private Point _lastMouse;
 
-    public VisualizerWindow(Player player, VisualizerOptions options)
+    public VisualizerWindow(Player player, VisualizerStyle style, VisualizerOptions options)
     {
-        Title = "Visualizer";
+        Kind = style;
+        Title = style switch
+        {
+            VisualizerStyle.Fractal => "Fractal Visualizer",
+            VisualizerStyle.Julia => "Julia Zoom",
+            _ => "Visualizer"
+        };
         Width = 960;
         Height = 540;
         MinWidth = 320;
         MinHeight = 180;
         Background = Brushes.Black;
 
-        _host = new VisualizerHost(player, CoverColors(player.CurrentTrack), TrackInfo(player.CurrentTrack),
+        _host = new VisualizerHost(player, style, CoverColors(player.CurrentTrack), TrackInfo(player.CurrentTrack),
             options);
         _host.Failed += OnRenderFailed;
         Content = _host;
@@ -54,6 +60,8 @@ public sealed class VisualizerWindow : Window
     public event Action<Exception>? RenderFailed;
 
     public bool IsFullScreen { get; private set; }
+
+    public VisualizerStyle Kind { get; }
 
     public void SetOptions(VisualizerOptions options) => _host.SetOptions(options);
 
