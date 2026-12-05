@@ -26,6 +26,10 @@
     <Compile Include="..\musicApp\Visualizer\PaletteExtractor.cs" Link="Linked\PaletteExtractor.cs" />
     <Compile Include="..\musicApp\Visualizer\ClassicPresets.cs" Link="Linked\ClassicPresets.cs" />
     <Compile Include="..\musicApp\Visualizer\PresetDirector.cs" Link="Linked\PresetDirector.cs" />
+    <Compile Include="..\musicApp\Visualizer\MovingShape.cs" Link="Linked\MovingShape.cs" />
+    <Compile Include="..\musicApp\Visualizer\OnsetDetector.cs" Link="Linked\OnsetDetector.cs" />
+    <Compile Include="..\musicApp\Visualizer\BeatTracker.cs" Link="Linked\BeatTracker.cs" />
+    <Compile Include="..\musicApp\Visualizer\MusicSense.cs" Link="Linked\MusicSense.cs" />
     <Compile Include="..\musicApp\Visualizer\WaveTrace.cs" Link="Linked\WaveTrace.cs" />
     <Compile Include="..\musicApp\Visualizer\FlameMath.cs" Link="Linked\FlameMath.cs" />
     <Compile Include="..\musicApp\Visualizer\FlameGenome.cs" Link="Linked\FlameGenome.cs" />

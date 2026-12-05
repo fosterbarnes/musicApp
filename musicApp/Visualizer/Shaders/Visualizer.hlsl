@@ -18,7 +18,10 @@ cbuffer FlowParams : register(b0)
     float Aspect; // width / height
     float BlurTexels;
     float2 TexelSize;
-    float2 FlowPadding;
+    float2 Center; // field units: where zoom, turn and stretch happen around
+    float2 Stretch; // like Zoom, per axis
+    float Mirror; // 0 none, 1 left matches right, 2 also top matches bottom
+    float MirrorMix; // how strongly the mirrored side shows
 };
 
 cbuffer TraceParams : register(b1)
@@ -42,15 +45,15 @@ QuadPixel FullScreenVS(uint id : SV_VertexID)
     return output;
 }
 
-// Each pixel takes the old picture from where the flow says it came from, slightly blurred and faded. Run every
-// frame, this turns anything drawn into trails that stream, spread and darken. The flow is a formula per pixel.
-float4 FlowPS(QuadPixel input) : SV_Target
+// Where the flow says the picture at field point p came from, slightly blurred. Nothing streams in from beyond the
+// edges.
+float Arriving(float2 p)
 {
-    float2 p = (input.Uv - 0.5) * float2(Aspect, 1);
+    p -= Center;
     float angle = Rotation + Swirl * length(p);
     float s, c;
     sincos(-angle, s, c);
-    p = float2(p.x * c - p.y * s, p.x * s + p.y * c) * Zoom;
+    p = float2(p.x * c - p.y * s, p.x * s + p.y * c) * Zoom * Stretch + Center;
     p -= Ripple * sin(RippleFrequency * p.yx + RipplePhase);
     p -= Drift;
     float2 uv = p / float2(Aspect, 1) + 0.5;
@@ -59,8 +62,24 @@ float4 FlowPS(QuadPixel input) : SV_Target
     float value = Source.Sample(LinearClamp, uv).r * 0.5 +
                   (Source.Sample(LinearClamp, uv + float2(d.x, 0)).r + Source.Sample(LinearClamp, uv - float2(d.x, 0)).r +
                    Source.Sample(LinearClamp, uv + float2(0, d.y)).r + Source.Sample(LinearClamp, uv - float2(0, d.y)).r) * 0.125;
-    float inside = all(uv == saturate(uv)) ? 1 : 0; // nothing streams in from beyond the edges
-    return float4(value * Decay * inside, 0, 0, 1);
+    return all(uv == saturate(uv)) ? value : 0;
+}
+
+// Each pixel takes the old picture from where the flow says it came from, faded. Run every frame, this turns anything
+// drawn into trails that stream, spread and darken. A mirror also takes the brighter of the pixel's reflections, so
+// whatever is drawn on one side soon shows on the other.
+float4 FlowPS(QuadPixel input) : SV_Target
+{
+    float2 p = (input.Uv - 0.5) * float2(Aspect, 1);
+    float value = Arriving(p);
+    if (Mirror > 0.5)
+    {
+        float reflected = Arriving(float2(-p.x, p.y));
+        if (Mirror > 1.5)
+            reflected = max(reflected, max(Arriving(float2(p.x, -p.y)), Arriving(-p)));
+        value = max(value, reflected * MirrorMix);
+    }
+    return float4(value * Decay, 0, 0, 1);
 }
 
 // The waveform: thin lines in clip space at full brightness (blended with max, so crossings do not pile up).

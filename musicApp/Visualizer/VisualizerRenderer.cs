@@ -16,6 +16,7 @@ internal sealed class VisualizerRenderer : IDisposable
     private const double MaxStepSeconds = 0.05; // a stall must not make the next frame jump
     private const int IdleSleepMs = 50; // minimized or covered: nothing to show
     private const double PausedAfterSeconds = 0.15; // no new audio for this long beyond the buffer = paused
+    private const double VisualLeadSeconds = 0.045; // analysis and display delays this window gets ahead of
     private const double FpsWindowSeconds = 0.5;
     private const double TrackInfoSeconds = 6;
     private const double TrackInfoFadeSeconds = 1;
@@ -92,10 +93,13 @@ internal sealed class VisualizerRenderer : IDisposable
                 long written = _samples.Written;
                 if (written != lastWritten)
                     (lastWritten, writtenAt) = (written, now);
+                // The window ends a little ahead of what the speaker plays (from audio already decoded), so a hit has
+                // been found and drawn by the time it is heard: a picture late by ~45 ms looks out of sync, one early
+                // by that much does not.
                 double latency = _outputLatency().TotalSeconds;
                 double sinceWrite = now - writtenAt;
                 int rate = _samples.SampleRate;
-                long end = Math.Min(written, written - (long)((latency - sinceWrite) * rate));
+                long end = Math.Min(written, written - (long)((latency - sinceWrite - VisualLeadSeconds) * rate));
 
                 var options = Volatile.Read(ref _options);
                 analyzer.DynamicRangeDb = options.DynamicRangeDb;

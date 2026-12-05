@@ -32,7 +32,10 @@ internal sealed class TrailField : IDisposable
         public float Aspect;
         public float BlurTexels;
         public Vector2 TexelSize;
-        public Vector2 Padding;
+        public Vector2 Center;
+        public Vector2 Stretch;
+        public float Mirror;
+        public float MirrorMix;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -47,7 +50,7 @@ internal sealed class TrailField : IDisposable
         new("POSITION", 0, Format.R32G32_Float, 0, 0)
     };
 
-    private static readonly int MaxCopies = ClassicPresets.Shapes.Max(s => Math.Max(1, s.Copies));
+    public static readonly int MaxCopies = ClassicPresets.Shapes.Max(s => Math.Max(1, s.Copies));
 
     private readonly ID3D11Device _device;
     private readonly ID3D11VertexShader _fullScreen;
@@ -65,7 +68,6 @@ internal sealed class TrailField : IDisposable
     private readonly ID3D11BlendState _opaque;
     private readonly ID3D11BlendState _brightest;
     private readonly ID3D11RasterizerState _noCull;
-    private readonly Vector2[] _points = new Vector2[MaxCopies * WaveTrace.Points];
     private readonly Vector4[] _paletteUpload = new Vector4[ClassicPresets.PaletteSize];
     private RenderTexture? _previous;
     private RenderTexture? _current;
@@ -81,7 +83,7 @@ internal sealed class TrailField : IDisposable
         _traceVertex = device.CreateVertexShader(traceCode.Span);
         _tracePixel = device.CreatePixelShader(ShaderLibrary.Pixel("TracePS").Span);
         _traceInput = device.CreateInputLayout(TraceLayout, traceCode.Span);
-        _traceVertices = device.CreateBuffer((uint)(_points.Length * Marshal.SizeOf<Vector2>()),
+        _traceVertices = device.CreateBuffer((uint)(MaxCopies * WaveTrace.Points * Marshal.SizeOf<Vector2>()),
             BindFlags.VertexBuffer, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
         _flowConstants = Constants<FlowParams>(device);
         _traceConstants = Constants<TraceParams>(device);
@@ -111,9 +113,10 @@ internal sealed class TrailField : IDisposable
     }
 
     /// <summary>Moves, blurs and fades last frame's picture into this frame's.</summary>
+    /// <param name="center">Where the flow zooms and turns around, field units from the middle.</param>
     /// <param name="push">Scales how far the picture moves this frame (louder bass moves it further).</param>
     /// <param name="trails">False clears the old picture, leaving only what is drawn this frame.</param>
-    public void Advance(ID3D11DeviceContext context, in Flow flow, float dt, float push, bool trails)
+    public void Advance(ID3D11DeviceContext context, in Flow flow, Vector2 center, float dt, float push, bool trails)
     {
         (_previous, _current) = (_current, _previous);
         var target = _current!;
@@ -131,23 +134,28 @@ internal sealed class TrailField : IDisposable
             RipplePhase = _ripplePhase,
             Aspect = (float)target.Width / target.Height,
             BlurTexels = flow.Blur,
-            TexelSize = new Vector2(1f / target.Width, 1f / target.Height)
+            TexelSize = new Vector2(1f / target.Width, 1f / target.Height),
+            Center = center,
+            Stretch = new Vector2(MathF.Exp(-flow.Stretch.X * step), MathF.Exp(-flow.Stretch.Y * step)),
+            Mirror = flow.Mirror,
+            MirrorMix = flow.MirrorMix
         };
         context.UpdateSubresource(in parameters, _flowConstants, 0, 0, 0, null);
         context.PSSetConstantBuffer(0, _flowConstants);
         FullScreen(context, _flow, _previous!.View, target.Target, target.Width, target.Height);
     }
 
-    /// <summary>Draws every copy of <paramref name="shape"/> into this frame's picture at
-    /// <paramref name="intensity"/> brightness (0..1).</summary>
-    public void Draw(ID3D11DeviceContext context, WaveTrace wave, in Shape shape, float angle, float intensity)
+    /// <summary>Draws <paramref name="copies"/> line strips of <see cref="WaveTrace.Points"/> clip-space points each
+    /// into this frame's picture at <paramref name="intensity"/> brightness (0..1).</summary>
+    /// <param name="points">At least <see cref="MaxCopies"/> strips long (the whole buffer is uploaded).</param>
+    public void Draw(ID3D11DeviceContext context, Vector2[] points, int copies, float intensity)
     {
         if (intensity <= 0f)
             return;
+        if (points.Length != MaxCopies * WaveTrace.Points || copies > MaxCopies)
+            throw new ArgumentException("Points must fill the trace buffer.", nameof(points));
         var target = _current!;
-        int copies = Math.Clamp(shape.Copies, 1, MaxCopies);
-        wave.Build(shape, angle, (float)target.Width / target.Height, _points);
-        context.UpdateSubresource(_points, _traceVertices, 0, 0, 0, null);
+        context.UpdateSubresource(points, _traceVertices, 0, 0, 0, null);
 
         var parameters = new TraceParams { Intensity = intensity };
         context.UpdateSubresource(in parameters, _traceConstants, 0, 0, 0, null);

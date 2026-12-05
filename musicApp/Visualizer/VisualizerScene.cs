@@ -21,6 +21,10 @@ internal sealed class VisualizerScene : IVisualizerScene
     private readonly TrailField _field;
     private readonly PresetDirector _director = new(new Random());
     private readonly WaveTrace _wave = new();
+    private readonly Vector2[] _points = new Vector2[TrailField.MaxCopies * WaveTrace.Points];
+    private readonly Vector2[] _previousPoints = new Vector2[TrailField.MaxCopies * WaveTrace.Points];
+    private readonly Vector2[] _morph = new Vector2[TrailField.MaxCopies * WaveTrace.Points];
+    private MusicSense? _music;
     private int _width;
     private int _height;
 
@@ -45,20 +49,37 @@ internal sealed class VisualizerScene : IVisualizerScene
             _field.Resize(context, Math.Max(1, (int)(_width * scale)), Math.Max(1, (int)(_height * scale)));
         }
 
-        float loud = analyzer.Loudness;
-        _director.Update(dt, loud);
+        float aspect = (float)_field.Width / _field.Height;
+        _music ??= new MusicSense(BandCenters(analyzer));
+        _music.Update(dt, analyzer.BandDb, analyzer.LevelDb);
+        _director.Update(dt, _music, aspect);
         _wave.Update(samples, dt, options.WaveGain);
 
-        _field.Advance(context, _director.Flow, dt, QuietPush + BassPush * Bass(analyzer), options.Trails);
-        float intensity = QuietIntensity + (1f - QuietIntensity) * Math.Clamp(loud * 1.5f, 0f, 1f);
-        float blend = _director.Blend;
-        if (blend < 1f)
-            _field.Draw(context, _wave, _director.PreviousShape, _director.PreviousShapeAngle, intensity * (1f - blend));
-        _field.Draw(context, _wave, _director.Shape, _director.ShapeAngle, intensity * blend);
+        _field.Advance(context, _director.Flow, _director.FlowCenter, dt, QuietPush + BassPush * Bass(analyzer),
+            options.Trails);
+        float intensity = QuietIntensity + (1f - QuietIntensity) * _music.Loud;
+        var shape = _director.Current;
+        int copies = _wave.Build(shape.Shape, shape.Pose, aspect, _points);
+        var drawn = _points;
+        if (_director.Previous is { } previous)
+        {
+            int before = _wave.Build(previous.Shape, previous.Pose, aspect, _previousPoints);
+            copies = WaveTrace.Morph(_previousPoints, before, _points, copies, _director.ShapeBlend, _morph);
+            drawn = _morph;
+        }
+        _field.Draw(context, drawn, copies, intensity);
         _field.Colorize(context, _director.Palette, _surface.BackBuffer, _width, _height);
     }
 
     public void Dispose() => _field.Dispose();
+
+    private static float[] BandCenters(SpectrumAnalyzer analyzer)
+    {
+        var centers = new float[analyzer.BandCount];
+        for (int b = 0; b < centers.Length; b++)
+            centers[b] = analyzer.BandCenterHz(b);
+        return centers;
+    }
 
     private static float Bass(SpectrumAnalyzer analyzer)
     {

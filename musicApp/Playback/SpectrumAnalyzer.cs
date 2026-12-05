@@ -92,6 +92,9 @@ public sealed class SpectrumAnalyzer
     /// <summary>0..1 overall level, enveloped like the bands.</summary>
     public float Loudness { get; private set; }
 
+    /// <summary>Overall level in dB relative to full scale, before auto-gain and enveloping; silence reads -90.</summary>
+    public float LevelDb { get; private set; } = SilenceDb;
+
     /// <summary>How much the bands rose since the last update, 0..1; spikes on note and drum onsets.</summary>
     public float Flux { get; private set; }
 
@@ -149,6 +152,7 @@ public sealed class SpectrumAnalyzer
             _levels[b] = Envelope(_levels[b], _smoothed[b], keep);
 
         float overallDb = ToDb((float)meanSquare);
+        LevelDb = Math.Max(SilenceDb, overallDb);
         float overall = overallDb <= SilenceDb ? 0f : Math.Clamp((overallDb - floorDb) / DynamicRangeDb, 0f, 1f);
         Loudness = Envelope(Loudness, overall, keep);
     }
