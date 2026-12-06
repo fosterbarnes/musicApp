@@ -23,27 +23,48 @@
 
 html {
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
+/* The page is one screen tall; the screenshots take what the rest leaves (see .shots).
+   svh: the smallest phone viewport, so toolbars showing or hiding never resize anything. */
 body {
   margin: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100svh;
+  min-height: min-content;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: clamp(2.5rem, 8vh, 5.5rem) clamp(1rem, 4vw, 2rem) 2rem;
+  padding: clamp(1.5rem, 5vh, 4rem) clamp(1rem, 4vw, 2rem) clamp(0.25rem, 1vh, 0.75rem);
   overflow-x: clip;
   color: var(--text);
   line-height: 1.5;
+  /* Accent glow behind the screenshots: a Gaussian falloff (stops trace exp(-4.5 t^2)) so it
+     has no edge, wide enough to read as light in the room rather than a shape. Faint grain on
+     top dithers the gradient: dark purple has so few 8-bit steps it otherwise shows rings. */
   background:
-    radial-gradient(60rem 36rem at 50% 65%, rgb(112 83 153 / 0.14), transparent 70%) no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.014'/%3E%3C/svg%3E"),
+    radial-gradient(
+      ellipse min(80vw, 64rem) min(65vh, 40rem) at 50% 48%,
+      rgb(112 83 153 / 0.13),
+      rgb(112 83 153 / 0.118) 15%,
+      rgb(112 83 153 / 0.087) 30%,
+      rgb(112 83 153 / 0.052) 45%,
+      rgb(112 83 153 / 0.026) 60%,
+      rgb(112 83 153 / 0.01) 75%,
+      rgb(112 83 153 / 0.003) 90%,
+      rgb(112 83 153 / 0)
+    ) no-repeat,
     var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 
 main {
+  flex: 1 1 auto;
   width: 100%;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -93,7 +114,7 @@ main {
 /* Downloads */
 
 .downloads {
-  margin-top: clamp(2rem, 5vw, 2.75rem);
+  margin-top: clamp(1.5rem, 3.5vh, 2.75rem);
   display: grid;
   grid-template-columns: repeat(4, 13rem);
   gap: 0.75rem;
@@ -177,8 +198,9 @@ main {
   align-items: center;
 }
 
+/* margin-top leaves the arrow's upward leg room for its corner and head */
 .arch-hint {
-  margin-top: 1.4rem;
+  margin-top: 1rem;
   padding: 0.15rem 0.4rem;
   color: var(--muted);
   font: 0.8rem var(--mono);
@@ -207,7 +229,7 @@ html:not(.js) .arch-arrow {
   pointer-events: none;
   fill: none;
   stroke: var(--accent-hover);
-  stroke-width: 1.6;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -258,17 +280,26 @@ html:not(.js) .arch-arrow {
 
 /* Screenshot stack: three layers offset diagonally, click to send the front one to the back */
 
+/* Fills the height left over by the rest of the page, up to the stack's full size
+   (960 px wide) and down to a 560 px wide floor; below that the page scrolls.
+   Layer is 80% wide plus two 6% vertical steps: 2630 x (1704 x 0.8 x 1.12 = 1526.8). */
 .shots {
-  margin-top: clamp(2.25rem, 6vw, 3.5rem);
+  --stack-ratio: calc(2630 / 1526.8);
+  flex: 1 1 0;
   width: min(100%, 960px);
+  min-height: calc(min(100cqw, 560px) / var(--stack-ratio));
+  max-height: calc(min(100cqw, 960px) / var(--stack-ratio));
+  margin-top: clamp(1.75rem, 4.5vh, 3.5rem);
+  container-type: size;
 }
 
 .shots-stack {
   position: relative;
   display: block;
-  width: 100%;
-  /* layer is 80% wide, plus two 12% vertical steps */
-  aspect-ratio: 2630 / 1690;
+  width: min(100%, 100cqh * var(--stack-ratio));
+  margin: 0 auto;
+  aspect-ratio: 2630 / 1526.8;
+  isolation: isolate;
   padding: 0;
   border: 0;
   background: none;
@@ -286,6 +317,9 @@ html:not(.js) .arch-arrow {
   aspect-ratio: 2630 / 1704;
   pointer-events: none;
   user-select: none;
+  /* Permanent layers: Safari otherwise adds and drops them as the animation starts and ends,
+     which re-renders the button text below a subpixel off (it shimmies on iPhone) */
+  will-change: transform, filter, opacity;
   transition:
     transform 700ms var(--ease),
     filter 700ms var(--ease),
@@ -294,12 +328,12 @@ html:not(.js) .arch-arrow {
 
 .shot[data-pos="0"] {
   z-index: 3;
-  transform: translate(25%, 24%);
+  transform: translate(25%, 12%);
 }
 
 .shot[data-pos="1"] {
   z-index: 2;
-  transform: translate(12.5%, 12%);
+  transform: translate(12.5%, 6%);
   filter: brightness(0.7);
 }
 
@@ -317,18 +351,18 @@ html:not(.js) .arch-arrow {
 @keyframes shot-leave {
   0% {
     z-index: 4;
-    transform: translate(25%, 24%);
+    transform: translate(25%, 12%);
     filter: brightness(1);
     opacity: 1;
   }
   38% {
     z-index: 4;
-    transform: translate(34%, 33%);
+    transform: translate(34%, 16.3%);
     opacity: 0;
   }
   39% {
     z-index: 0;
-    transform: translate(-9%, -9%);
+    transform: translate(-9%, -4.3%);
     filter: brightness(0.5);
     opacity: 0;
   }
@@ -348,8 +382,7 @@ html:not(.js) .arch-arrow {
 /* Footer */
 
 .site-footer {
-  margin-top: auto;
-  padding-top: 3rem;
+  padding-top: clamp(0.5rem, 2.5vh, 2rem);
   display: flex;
   gap: 0.25rem;
 }
@@ -410,6 +443,11 @@ html:not(.js) .arch-arrow {
 @media (max-width: 920px) {
   .downloads {
     grid-template-columns: repeat(2, 14rem);
+  }
+
+  /* a bottom-row button can sit right above the text: room for a straight arrow */
+  .arch-hint {
+    margin-top: 1.5rem;
   }
 }
 

@@ -12,6 +12,7 @@ musicApp/.updater.swap/obj
 musicApp.Tests/bin
 .installer/Output/
 .vs/
+.claude/
 obj/
 *.md
 buildNotes.txt
