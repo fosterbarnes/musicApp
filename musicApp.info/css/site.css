@@ -41,24 +41,25 @@ body {
   overflow-x: clip;
   color: var(--text);
   line-height: 1.5;
-  /* Accent glow behind the screenshots: a Gaussian falloff (stops trace exp(-4.5 t^2)) so it
-     has no edge, wide enough to read as light in the room rather than a shape. Faint grain on
-     top dithers the gradient: dark purple has so few 8-bit steps it otherwise shows rings. */
+  /* Sheen from above plus a soft vignette. js/bg.js draws the same thing dithered on a canvas
+     and then drops this; it stays as the no-JS look and fills in until the canvas is ready. */
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.014'/%3E%3C/svg%3E"),
-    radial-gradient(
-      ellipse min(80vw, 64rem) min(65vh, 40rem) at 50% 48%,
-      rgb(112 83 153 / 0.13),
-      rgb(112 83 153 / 0.118) 15%,
-      rgb(112 83 153 / 0.087) 30%,
-      rgb(112 83 153 / 0.052) 45%,
-      rgb(112 83 153 / 0.026) 60%,
-      rgb(112 83 153 / 0.01) 75%,
-      rgb(112 83 153 / 0.003) 90%,
-      rgb(112 83 153 / 0)
-    ) no-repeat,
-    var(--bg);
+    radial-gradient(ellipse 90% 85% at 50% 40%, transparent 55%, rgb(0 0 0 / 0.3)) fixed,
+    linear-gradient(#1a191d, #131313 55%) fixed;
   -webkit-font-smoothing: antialiased;
+}
+
+.bg-ready body {
+  background: none;
+}
+
+.bg-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 main {
@@ -131,16 +132,12 @@ main {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  transition: background-color 150ms, border-color 150ms, transform 150ms;
+  transition: background-color 150ms, border-color 150ms;
 }
 
 .home-download-btn:hover {
   background: var(--surface-hover);
   border-color: var(--accent-hover);
-}
-
-.home-download-btn:active {
-  transform: translateY(1px);
 }
 
 .dl-text {
@@ -177,15 +174,26 @@ main {
 .dl-icon svg {
   width: 1.25rem;
   height: 1.25rem;
-  transition: transform 150ms var(--ease);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .home-download-btn:hover .dl-icon {
   background: var(--accent-hover);
 }
 
-.home-download-btn:hover .dl-icon svg {
-  transform: translateY(2px);
+/* Click: the arrow dips down and comes back up (class set by js/dlButtons.js) */
+.dl-icon.is-dropping .dl-arrow {
+  animation: dl-drop 240ms var(--ease);
+}
+
+@keyframes dl-drop {
+  40% {
+    transform: translateY(4px);
+  }
 }
 
 /* "Not sure which one?" hint and its arrow (drawn by js/archHint.js) */
@@ -493,13 +501,13 @@ html:not(.js) .arch-arrow {
 @media (prefers-reduced-motion: reduce) {
   .shot,
   .home-download-btn,
-  .dl-icon svg,
   .arrow-line,
   .arrow-head {
     transition: none !important;
   }
 
-  .shot.is-leaving {
+  .shot.is-leaving,
+  .dl-icon.is-dropping .dl-arrow {
     animation: none;
   }
 }

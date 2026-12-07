@@ -26,6 +26,8 @@
 <script>document.documentElement.classList.add('js');</script>
 <script src="/js/shots.js" defer></script>
 <script src="/js/archHint.js" defer></script>
+<script src="/js/dlButtons.js" defer></script>
+<script src="/js/bg.js" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -42,9 +44,10 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="icon-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>
-  </symbol>
+  <defs>
+    <path id="icon-download" d="M12 4v11M7 10.5l5 5 5-5"/>
+    <path id="icon-download-bar" d="M5 20h14"/>
+  </defs>
 </svg>
 
 <header class="site-header">
@@ -65,19 +68,19 @@
   <nav class="downloads" aria-label="Downloads">
     <a class="home-download-btn" href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.14/musicApp-v0.3.14-lichClothing-x64-installer.exe" aria-label="Download x64 installer (.exe)" data-arch="x64">
       <span class="dl-text"><span class="dl-arch">x64</span><span class="dl-kind">Installer .exe</span></span>
-      <span class="dl-icon"><svg aria-hidden="true"><use href="#icon-download"/></svg></span>
+      <span class="dl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use class="dl-arrow" href="#icon-download"/><use href="#icon-download-bar"/></svg></span>
     </a>
     <a class="home-download-btn" href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.14/musicApp-v0.3.14-lichClothing-x86-installer.exe" aria-label="Download x86 installer (.exe)" data-arch="x86">
       <span class="dl-text"><span class="dl-arch">x86</span><span class="dl-kind">Installer .exe</span></span>
-      <span class="dl-icon"><svg aria-hidden="true"><use href="#icon-download"/></svg></span>
+      <span class="dl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use class="dl-arrow" href="#icon-download"/><use href="#icon-download-bar"/></svg></span>
     </a>
     <a class="home-download-btn" href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.14/musicApp-v0.3.14-lichClothing-arm64-installer.exe" aria-label="Download ARM64 installer (.exe)" data-arch="arm64">
       <span class="dl-text"><span class="dl-arch">ARM64</span><span class="dl-kind">Installer .exe</span></span>
-      <span class="dl-icon"><svg aria-hidden="true"><use href="#icon-download"/></svg></span>
+      <span class="dl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use class="dl-arrow" href="#icon-download"/><use href="#icon-download-bar"/></svg></span>
     </a>
     <a class="home-download-btn" href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.14/musicApp-v0.3.14-lichClothing-portable.zip" aria-label="Download portable (.zip)" data-arch="portable">
       <span class="dl-text"><span class="dl-arch">Portable</span><span class="dl-kind">.zip</span></span>
-      <span class="dl-icon"><svg aria-hidden="true"><use href="#icon-download"/></svg></span>
+      <span class="dl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use class="dl-arrow" href="#icon-download"/><use href="#icon-download-bar"/></svg></span>
     </a>
   </nav>
   <button class="arch-hint" type="button" title="Jump to the suggested download">Not sure which one?</button>
