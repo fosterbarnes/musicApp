@@ -29,8 +29,6 @@ $wizardLargePng = "$iconDir\installer-wizard-large.png"
 $appPublisher = 'fosterbarnes'
 $appURL = "https://github.com/$appPublisher/$projectName"
 $ghRepo = "$appPublisher/$projectName"
-# agentPush.ps1 publishes the GitHub release after the push unless v<version> is already published.
-$agentPushRelease = $true
 # Commit subject labels in decision order; AGENTS.md "buildNotes.txt" defines each.
 $commitLabels = 'fix', 'feat.', 'patch', 'perf.', 'deps.', 'scripts', 'cleanup', 'docs', 'misc.'
 # Paths that end up in the app, updater, or installers (the csproj and .iss includes). Keep in step
@@ -243,6 +241,21 @@ function getBuildTargets {
     $target = @($buildTargets | Where-Object Architecture -eq $Architecture)
     if (-not $target) { throw "No build target for architecture: $Architecture" }
     return ,$target[0]
+}
+
+# Library profiles (.libraries\<name>\data is what the app reads through MUSICAPP_DATA_DIR; 'mine' is the real
+# %APPDATA%\musicApp). Used by .run.ps1, shot.ps1 and library.ps1.
+$librariesRoot = "$repoRoot\.libraries"
+$realDataDir = "$env:APPDATA\musicApp"
+
+function getLibraryDataDir {
+    param([Parameter(Mandatory)][string]$Name)
+    if ($Name -eq 'mine') { return $realDataDir }
+    $dir = "$librariesRoot\$Name\data"
+    if (-not (Test-Path -LiteralPath $dir)) {
+        throw "Library '$Name' not found ($dir). List them: .scripts\library.ps1. Make the sample: .scripts\library.ps1 -Sample."
+    }
+    return $dir
 }
 
 function deleteDir {

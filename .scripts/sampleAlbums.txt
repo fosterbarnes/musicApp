@@ -1,0 +1,22 @@
+# Albums in the sample library (library.ps1 -Sample): one "Artist | Album" per line, matched against the real
+# library (album exactly, artist contained in the artist or album artist). Edit freely, then rebuild.
+Daft Punk | Discovery
+Daft Punk | Random Access Memories
+Tame Impala | Currents
+Kendrick Lamar | To Pimp A Butterfly
+Frank Ocean | Blonde
+Radiohead | OK Computer
+Nirvana | Nevermind
+Arctic Monkeys | AM
+MGMT | Oracular Spectacular
+Muse | Black Holes and Revelations
+Charli xcx | BRAT
+Mac Miller | Swimming
+Neutral Milk Hotel | In the Aeroplane Over the Sea
+Green Day | American Idiot
+Jamiroquai | Travelling Without Moving
+Red Hot Chili Peppers | Californication
+Billie Eilish | HIT ME HARD AND SOFT
+Tyler, The Creator | Cherry Bomb
+Mac DeMarco | Salad Days
+Buddy Rich | Swingin' New Big Band

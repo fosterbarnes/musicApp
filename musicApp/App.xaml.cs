@@ -27,8 +27,21 @@ namespace musicApp
             return r;
         }
 
+        /// <summary>Set when launched by .scripts\shot.ps1: take one screenshot and exit.</summary>
+        internal static Screenshot.ShotRequest? Shot { get; private set; }
+
         protected override void OnStartup(StartupEventArgs e)
         {
+            try
+            {
+                Shot = Screenshot.ShotRequest.Parse(e.Args);
+            }
+            catch (ArgumentException ex)
+            {
+                Screenshot.ShotLog.WriteForArgs(e.Args, $"ERROR {ex.Message}");
+                Environment.Exit(1);
+            }
+
             var parsed = LaunchArgsParser.Parse(e.Args);
             _pendingOpenSettings = parsed.OpenSettings;
             _pendingOpenInfo = parsed.OpenInfo;

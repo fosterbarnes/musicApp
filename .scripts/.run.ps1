@@ -13,6 +13,9 @@ function Show-RunHelp {
 Launch flags:
   --help,--h                            Show help (this menu)
 
+Library (see library.ps1):
+  --library <name>, --l <name>          Run on a library profile; changes are saved into it
+
 Platform:
   --x86
   --x64
@@ -48,9 +51,18 @@ removeMacMetadata
 
 $RunPlatform = 'portable'
 $forward = @()
-foreach ($a in @($AppLaunchArgs) + @($args)) {
-    if ($null -eq $a -or [string]::IsNullOrWhiteSpace($a)) { continue }
+# Process-wide, so clear one a previous --library run left in this shell.
+$env:MUSICAPP_DATA_DIR = $null
+$runArgs = @(@($AppLaunchArgs) + @($args) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+for ($i = 0; $i -lt $runArgs.Count; $i++) {
+    $a = $runArgs[$i]
     $t = $a.Trim()
+    if ($t -match '^(?i)(--library|--l|-library|-l)$') {
+        if ($i + 1 -ge $runArgs.Count) { throw "$t needs a library name." }
+        $i++
+        if ($runArgs[$i] -ne 'mine') { $env:MUSICAPP_DATA_DIR = getLibraryDataDir $runArgs[$i] }
+        continue
+    }
     switch -Regex ($t) {
         '^(?i)(--help|--h|-h)$' { Show-RunHelp; return }
         '^(?i)(--x86|--86|-x86|-86)$' { $RunPlatform = 'x86'; continue }
@@ -147,4 +159,5 @@ while ($keepRunning) {
 
     if (-not $keepRunning -or -not $restartRequested) { break }
 }
+$env:MUSICAPP_DATA_DIR = $null
 closeOut 0

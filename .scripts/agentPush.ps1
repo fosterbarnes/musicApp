@@ -1,8 +1,9 @@
 #requires -Version 7.0
-# The one-click push, for you (oc sidebar) and the agent-push skill. The default mode checks the bump
-# and buildNotes.txt first, then runs prePush.ps1, push.ps1 and, while v<version> is not published
-# ($agentPushRelease), pushRelease.ps1 in-process, and prints the report. -Context prints what is
-# needed to write buildNotes.txt; -Tags prints 10 candidate version tags; -SetTag writes the picked one.
+# The one-click push, for you (oc sidebar) and the agent-push skill. agentPush.json beside this script
+# says which steps this repo has; -Context prints them (and only them) plus what is needed to write
+# buildNotes.txt. The default mode checks the bump and buildNotes.txt, folds checkpoint commits, runs
+# prePush.ps1, push.ps1 and, while v<version> is not published ("release"), pushRelease.ps1
+# in-process, and prints the report. -Tags prints 10 candidate version tags; -SetTag writes the picked one.
 param([Alias('h')][switch]$Help, [switch]$Context, [switch]$Tags, [string]$SetTag)
 $ErrorActionPreference = 'Stop'
 if ($Help) {
@@ -15,8 +16,19 @@ printed, one blank line, - bullets for users), 3) agentPush.ps1 (checks, builds,
 }
 . "$PSScriptRoot\scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
-if ($Tags) { getVersionTags 10; return }
-if ($SetTag) {
+
+$settings = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'agentPush.json') -Raw | ConvertFrom-Json
+$steps = @(
+    if ($settings.buildNotes) { 'buildNotes' }
+    if ($settings.tags) { 'tag' }
+    'message'
+    if ($settings.tests) { 'tests' }
+    'push'
+)
+
+if ($Tags -or $SetTag) {
+    if (-not $settings.tags) { throw 'Version tags are off for this repo (agentPush.json "tags").' }
+    if ($Tags) { getVersionTags 10; return }
     $set = setVersionTag $SetTag
     Write-Host "line 1: v$versionContents $set [<label> > <summary>]"
     return
@@ -26,8 +38,8 @@ $notesChanged = testBuildNotesChanged
 
 # A published version is never released again, and shipped files must not change under it.
 $published = (getReleaseState) -eq 'published'
-$shipped = @(if ($published) { getShippedChangesSinceRelease })
-$releasePlan = if (-not $agentPushRelease) { 'off' } elseif ($published) { 'exists' } else { 'on' }
+$shipped = @(if ($settings.version -and $published) { getShippedChangesSinceRelease })
+$releasePlan = if (-not $settings.release) { 'off' } elseif ($published) { 'exists' } else { 'on' }
 $releaseText = switch ($releasePlan) {
     'on' { "on: publishes $releaseTag after the push" }
     'exists' { "$releaseTag already published, skipped" }
@@ -36,25 +48,40 @@ $releaseText = switch ($releasePlan) {
 $bumpFix = "App files changed since $releaseTag was published. Run .scripts\bumpVersion.ps1, update this " +
     "session's buildNotes.md heading and Version bullet, then rerun agentPush.ps1 -Context."
 
+# Commits since the last push. All `checkpoint:` commits (core "Local commits") are folded back into
+# uncommitted changes before the push; any other commit stops the push for the user to decide.
+$unpushed = @(git log '@{u}..HEAD' --format=%s)
+if ($LASTEXITCODE) { throw 'git log @{u}..HEAD failed: the branch needs an upstream.' }
+$strangers = @($unpushed | Where-Object { $_ -notlike 'checkpoint:*' })
+
 if ($Context) {
     Write-Host "branch: $(git branch --show-current)  version: $versionContents $tagWord"
+    Write-Host "steps: $($steps -join ', ')"
     Write-Host "release: $releaseText"
     Write-Host "line 1: v$versionContents $tagWord [<label> > <summary>]"
-    Write-Host "labels (decision order; rules in AGENTS.md 'buildNotes.txt' section): $($commitLabels -join ' ')"
+    Write-Host 'message file: buildNotes.txt at the repo root (git-ignored)'
+    if ($settings.subjectRules) {
+        Write-Host "labels (decision order; rules in $($settings.subjectRules)): $($commitLabels -join ' ')"
+    }
     Write-Host '--- status'
     git -c core.safecrlf=false status --short 2>$null
-    Write-Host '--- new buildNotes.md entries (dated after the last commit)'
-    getNewBuildNotesEntries
+    if ($settings.buildNotes) {
+        Write-Host '--- new buildNotes.md entries (dated after the last commit)'
+        getNewBuildNotesEntries
+    }
     Write-Host '--- last 10 subjects'
     git log -10 --format=%s
     Write-Host '--- last commit message (style sample)'
     git log -1 --format=%B
+    if ($unpushed -and -not $strangers) { Write-Host "NOTE: $($unpushed.Count) checkpoint commit(s) will be folded into this push." }
+    if ($strangers) { Write-Host "ACTION: unpushed commits that are not checkpoints; ask the user before pushing: $($strangers -join ' | ')" }
     if ($notesChanged) { Write-Host 'WARN: buildNotes.txt already holds a new message; overwrite it.' }
     if ($shipped) { Write-Host "ACTION: $bumpFix" }
     return
 }
 
-# Fail on a bad message before the slow build runs.
+# Fail on a bad message or state before the slow build runs.
+if ($strangers) { throw "Unpushed commits that are not checkpoints: $($strangers -join ' | '). Ask the user." }
 if ($shipped) { throw "$bumpFix Changed: $($shipped -join ', ')" }
 if (-not $notesChanged) { throw 'buildNotes.txt is unchanged since the last commit; write the new message first.' }
 $lines = @([IO.File]::ReadAllLines($buildNotes))
@@ -63,20 +90,26 @@ if ($lines.Count -lt 3 -or $lines[1].Trim() -or -not ($lines[2..($lines.Count - 
 }
 assertCommitSubject $lines[0].Trim() "v$versionContents $tagWord"
 
+if ($unpushed) {
+    runNativeCommand git @('reset', '--soft', '@{u}') 'git reset --soft @{u} (fold checkpoints)'
+    if (git log '@{u}..HEAD' --format=%s) { throw 'Checkpoint fold left commits ahead of the upstream.' }
+    Write-Host "Folded $($unpushed.Count) checkpoint commit(s); their changes are staged."
+}
+
 # Run each script in-process as one pipeline so closeOut and openUrl stay quiet; print the tail only on failure.
 $previousPipeline = $env:BASE_BUILD_PIPELINE
 try {
     $env:BASE_BUILD_PIPELINE = '1'
-    $steps = @('prePush', 'push') + @(if ($releasePlan -eq 'on') { 'pushRelease' })
-    foreach ($step in $steps) {
-        Write-Host "$step.ps1 running..."
+    $scripts = @('prePush', 'push') + @(if ($releasePlan -eq 'on') { 'pushRelease' })
+    foreach ($script in $scripts) {
+        Write-Host "$script.ps1 running..."
         $log = [Collections.Generic.List[string]]::new()
-        try { & "$PSScriptRoot\$step.ps1" *>&1 | ForEach-Object { $log.Add("$_") } }
+        try { & "$PSScriptRoot\$script.ps1" *>&1 | ForEach-Object { $log.Add("$_") } }
         catch {
             $log | Select-Object -Last 40
-            throw "$step.ps1 failed: $_"
+            throw "$script.ps1 failed: $_"
         }
-        Write-Host "$step.ps1 passed."
+        Write-Host "$script.ps1 passed."
     }
 } finally {
     $env:BASE_BUILD_PIPELINE = $previousPipeline

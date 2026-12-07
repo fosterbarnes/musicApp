@@ -1,0 +1,8 @@
+{
+  "buildNotes": "buildNotes.md",
+  "subjectRules": "AGENTS.md \"buildNotes.txt (commit message)\"",
+  "version": true,
+  "tags": true,
+  "tests": true,
+  "release": true
+}

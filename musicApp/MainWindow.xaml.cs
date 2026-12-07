@@ -201,7 +201,7 @@ namespace musicApp
             SetupEventHandlers();
             DataContext = this;
 
-            _ = LoadSavedDataAsync();
+            _startupLoad = LoadSavedDataAsync();
 
             windowManager.InitializeWindowState();
 
@@ -215,6 +215,12 @@ namespace musicApp
             _pendingLaunchInfo = launch.OpenInfo;
             _pendingLaunchSettingsSection = launch.SettingsSection;
             _pendingLaunchInfoSection = launch.InfoSection;
+
+            if (_shot != null)
+            {
+                PrepareShotWindow(this);
+                _ = RunShotAsync(_shot);
+            }
         }
 
         private bool _otherViewsCreated;
@@ -477,12 +483,15 @@ namespace musicApp
 
             // After the UI has painted, never blocking startup: import the auto-add drop folder first so reconcile
             // finds those files already registered, then start watching it.
-            _ = Dispatcher.InvokeAsync(async () =>
+            // A shot run never imports or watches the drop folder: that would move real files.
+            _startupReconcile = Dispatcher.InvokeAsync(async () =>
             {
-                await ProcessDropFolderAsync();
+                if (_shot == null)
+                    await ProcessDropFolderAsync();
                 await ReconcileLibraryFoldersWithDiskAsync(existingFolders, libraryCache);
-                ApplyAutoAddPreferences();
-            }, DispatcherPriority.ApplicationIdle);
+                if (_shot == null)
+                    ApplyAutoAddPreferences();
+            }, DispatcherPriority.ApplicationIdle).Task.Unwrap();
         }
 
         /// <summary>
@@ -1708,12 +1717,15 @@ namespace musicApp
         {
             base.OnSourceInitialized(e);
             windowManager.FitToScreen();
+            if (_shot != null)
+                ParkShotWindow(this);
         }
 
         protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
-            if (appSettings.MiniPlayerWindow.IsOpen && _miniPlayerWindow == null)
+            _contentRendered.TrySetResult();
+            if (_shot == null && appSettings.MiniPlayerWindow.IsOpen && _miniPlayerWindow == null)
                 ShowMiniPlayerWindow();
         }
 

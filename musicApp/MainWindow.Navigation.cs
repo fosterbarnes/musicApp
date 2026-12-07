@@ -116,6 +116,7 @@ namespace musicApp
             w.Closed += VisualizerWindow_Closed;
             w.RenderFailed += ex => MessageDialog.Show(this, w.Title, $"The visualizer stopped: {ex.Message}",
                 MessageDialog.Buttons.Ok);
+            PrepareShotWindow(w);
             w.Show();
             if (state.IsFullScreen)
                 w.SetFullScreen(true);
@@ -237,6 +238,7 @@ namespace musicApp
                 if (ReferenceEquals(_settingsWindow, w))
                     _settingsWindow = null;
             };
+            PrepareShotWindow(w);
             w.Show();
         }
 
@@ -277,6 +279,7 @@ namespace musicApp
             w.SwapCurrentNextRequested += (_, _) => _player.SwapCurrentAndNext();
             w.Closed += MiniPlayerWindow_Closed;
             try { w.SetVolumeWithoutNotify(titleBarPlayer.Volume); } catch { }
+            PrepareShotWindow(w);
             w.Show();
             PushMiniPlayerState(w);
             // Saved now too, so a crash or force-kill still brings it back next launch.
@@ -536,7 +539,7 @@ namespace musicApp
             ShowTrackInfoDialog(track, launchSection);
         }
 
-        private void ShowTrackInfoDialog(Song track, string? launchSection = null)
+        private InfoMetadataView ShowTrackInfoDialog(Song track, string? launchSection = null)
         {
             var infoWindow = new InfoMetadataView(launchSection)
             {
@@ -565,7 +568,9 @@ namespace musicApp
                 RefreshAfterMetadataEdit(track);
             };
 
+            PrepareShotWindow(infoWindow);
             infoWindow.Show();
+            return infoWindow;
         }
 
         private async void InfoWindow_SavedMetadataToDisk(object? sender, Song track)

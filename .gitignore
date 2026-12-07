@@ -21,3 +21,5 @@ buildNotes.txt
 desktop.ini
 ._*
 .DS_Store
+.libraries/
+.screenshots/
