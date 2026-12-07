@@ -4,8 +4,6 @@ https://musicapp.info/
 
 Desktop music player for Windows with a focus on functionality, efficiency, clean UI, and customization.
 
-Agent rules and automation: see `AGENTS.md` and `.scripts\` (`SCRIPTS.md`).
-
 Currently in a pre-release state, so not all intended features or behaviors have been added or thoroughly tested. You can track the current progress below.
 ## Progress
 
@@ -99,7 +97,7 @@ To be honest, this app is made so I can use as my daily music player. HOWEVER, i
 
 ## Support
 
-If you have any issues, create an issue from the [Issues](https://github.com/fosterbarnes/rustitles/issues) tab and I will get back to you as quickly as possible.
+If you have any issues, create an issue from the [Issues](https://github.com/fosterbarnes/musicApp/issues) tab and I will get back to you as quickly as possible.
 
 If you'd like to support me, follow me on twitch:
 [https://www.twitch.tv/fosterbarnes](https://www.twitch.tv/fosterbarnes)

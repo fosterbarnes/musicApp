@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Bumps .version\version line 1 (patch unless -Minor or -Major) and rolls a new version tag on line 2;
 # line 3 (last build platform) stays. -RerollTag changes only the tag. Run once per release, when
-# shipped files changed (AGENTS.md Revision). No closeOut: the printout is what you need next.
+# shipped files changed (AGENTS.md "Version"). No closeOut: the printout is what you need next.
 param([Alias('h')][switch]$Help, [switch]$Minor, [switch]$Major, [switch]$RerollTag)
 $ErrorActionPreference = 'Stop'
 if ($Help) { Write-Host 'bumpVersion.ps1 [-Minor | -Major | -RerollTag]'; return }
