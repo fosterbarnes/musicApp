@@ -4,5 +4,6 @@
   "version": true,
   "tags": true,
   "tests": true,
-  "release": true
+  "release": true,
+  "appPaths": "^(musicApp/|\\.installer/|\\.res/(icon|svg)/|\\.version/)"
 }
