@@ -487,7 +487,7 @@ namespace musicApp
                 return;
 
             ShowArtistsView();
-            artistsViewControl?.SelectTrack(track);
+            artistsViewControl?.RevealTrack(track);
         }
 
         private void OnShowInAlbumsRequested(object? sender, Song track)

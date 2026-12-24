@@ -54,6 +54,25 @@ namespace musicApp
             btnClearSettings.Visibility = s.ShowClearSettings ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        public void ApplyScrollPreferences()
+        {
+            var prefs = PreferencesManager.Instance.LoadPreferencesSync();
+            PreferencesManager.EnsureInitialized(prefs);
+            SmoothScroll.Enabled = prefs.Theme.SmoothScrolling;
+        }
+
+        private void ApplyArtistsLayout()
+        {
+            if (artistsViewControl != null)
+                artistsViewControl.ShowAlbums = appSettings.ArtistsShowAlbums;
+        }
+
+        private void OnArtistsShowAlbumsChanged(object? sender, bool showAlbums)
+        {
+            appSettings.ArtistsShowAlbums = showAlbums;
+            _ = settingsManager.UpdateSettingsAsync(s => s.ArtistsShowAlbums = showAlbums);
+        }
+
         /// <summary>
         /// Reloads <c>settings.json</c> into the live session after Settings import (window layout + player UI).
         /// </summary>
@@ -69,7 +88,9 @@ namespace musicApp
                 // Keep current in-memory settings if reload fails.
             }
 
+            ApplyArtistsLayout();
             ApplySidebarPreferences();
+            ApplyScrollPreferences();
             ApplyPlaybackPreferences();
             ApplyShortcutPreferences();
             ApplyAutoAddPreferences();
@@ -167,7 +188,9 @@ namespace musicApp
                 progressBarFill.Width = 0;
                 UpdateStatusBar();
 
+                ApplyArtistsLayout();
                 ApplySidebarPreferences();
+                ApplyScrollPreferences();
                 ApplyPlaybackPreferences();
                 ApplyAutoAddPreferences();
 

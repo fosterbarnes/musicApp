@@ -47,6 +47,7 @@ namespace musicApp
             _pendingOpenInfo = parsed.OpenInfo;
             _pendingSettingsSection = parsed.SettingsSection;
             _pendingInfoSection = parsed.InfoSection;
+            SmoothScroll.Register();
             base.OnStartup(e);
         }
     }

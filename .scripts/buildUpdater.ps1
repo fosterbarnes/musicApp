@@ -1,11 +1,12 @@
 #requires -Version 7.0
-param([Alias('h')][switch]$Help, [string]$Architecture)
+param([Alias('h')][switch]$Help, [string]$Architecture, [Parameter(ValueFromRemainingArguments = $true)][string[]]$BuildArgs)
 $ErrorActionPreference = 'Stop'
 if ($Help) { Write-Host 'buildUpdater.ps1 [-x86|-x64|-arm64]'; return }
 . "$PSScriptRoot\scriptHelper.ps1"
-Write-Host "--- building $projectName updater... ---"
 Set-Location -LiteralPath $repoRoot
-$targetArchitecture = getArchitecture @($Architecture)
+$targetArchitecture = getArchitecture (@($Architecture) + @($BuildArgs))
+if ($targetArchitecture -eq 'help') { Write-Host 'buildUpdater.ps1 [-x86|-x64|-arm64]'; return }
+Write-Host "--- building $projectName updater... ---"
 runNativeCommand dotnet @('restore', $updaterCsproj) 'dotnet restore updater'
 runNativeCommand dotnet @('restore', $updaterSwapCsproj) 'dotnet restore updater swap'
 foreach ($platform in (getMusicAppBuildPlatforms $targetArchitecture)) {

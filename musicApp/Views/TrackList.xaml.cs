@@ -145,7 +145,7 @@ namespace musicApp.Views
         public TrackListView()
         {
             InitializeComponent();
-            ScrollWheelDampingHelper.Attach(lstTracks);
+            ScrollWheelDampingHelper.Attach(lstTracks, ScrollWheelDampingHelper.TrackListScale);
             TrackListColumnConfig.Initialize();
             Loaded += TrackListView_Loaded;
             lstTracks.SelectionChanged += LstTracks_SelectionChanged;

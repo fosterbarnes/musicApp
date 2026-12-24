@@ -67,6 +67,9 @@ namespace musicApp
         {
             /// <summary>When true, donation links are shown in About (and any other donation UI).</summary>
             public bool ShowDonationLinks { get; set; } = true;
+
+            /// <summary>Glide when the mouse wheel turns instead of jumping.</summary>
+            public bool SmoothScrolling { get; set; } = true;
         }
 
         public class LibraryPreferences

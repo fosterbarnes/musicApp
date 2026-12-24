@@ -52,9 +52,27 @@ namespace musicApp.Views
             tl.TrackRowsReordered += (s, e) => TracksReordered?.Invoke(this, e);
         }
 
+        /// <summary>Raises an embedded album grid's requests as this view's own, like <see cref="WireTrackList"/>.</summary>
+        protected void WireAlbums(AlbumsView albums)
+        {
+            albums.PlayTrackRequested += (s, t) => PlayTrackRequested?.Invoke(this, t);
+            albums.AddTrackToPlaylistRequested += (s, a) => AddTrackToPlaylistRequested?.Invoke(this, a);
+            albums.CreateNewPlaylistWithTrackRequested += (s, t) => CreateNewPlaylistWithTrackRequested?.Invoke(this, t);
+            albums.PlayNextRequested += (s, t) => PlayNextRequested?.Invoke(this, t);
+            albums.AddToQueueRequested += (s, t) => AddToQueueRequested?.Invoke(this, t);
+            albums.InfoRequested += (s, t) => InfoRequested?.Invoke(this, t);
+            albums.ShowInArtistsRequested += (s, t) => ShowInArtistsRequested?.Invoke(this, t);
+            albums.ShowInSongsRequested += (s, t) => ShowInSongsRequested?.Invoke(this, t);
+            albums.ShowInAlbumsRequested += (s, t) => ShowInAlbumsRequested?.Invoke(this, t);
+            albums.ShowInQueueRequested += (s, t) => ShowInQueueRequested?.Invoke(this, t);
+            albums.ShowInExplorerRequested += (s, t) => ShowInExplorerRequested?.Invoke(this, t);
+            albums.RemoveFromLibraryRequested += (s, tracks) => RemoveFromLibraryRequested?.Invoke(this, tracks);
+            albums.DeleteRequested += (s, t) => DeleteRequested?.Invoke(this, t);
+        }
+
         public void RebuildColumns() => TrackList.RebuildColumns();
-        public void RefreshTrackListBindings() => TrackList.RefreshItemBindings();
-        public Song? SelectedTrack => TrackList.SelectedTrack;
-        public IReadOnlyList<Song> GetSelectedTracks() => TrackList.GetSelectedTracks();
+        public virtual void RefreshTrackListBindings() => TrackList.RefreshItemBindings();
+        public virtual Song? SelectedTrack => TrackList.SelectedTrack;
+        public virtual IReadOnlyList<Song> GetSelectedTracks() => TrackList.GetSelectedTracks();
     }
 }

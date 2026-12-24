@@ -377,6 +377,12 @@ namespace musicApp.TitleBarPlus
             await SettingsManager.Instance.SetShuffleStateAsync(IsShuffleEnabled);
         }
 
+        internal void EnableShuffle()
+        {
+            if (!IsShuffleEnabled)
+                ToggleShuffle();
+        }
+
         internal async void CycleRepeat()
         {
             var newMode = repeatMode switch

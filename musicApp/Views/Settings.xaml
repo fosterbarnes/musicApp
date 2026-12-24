@@ -1028,6 +1028,8 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0"
@@ -1116,12 +1118,33 @@
 
                             <TextBlock Grid.Row="8"
                                        Grid.Column="0"
+                                       Text="Scrolling"
+                                       Style="{StaticResource FieldLabelStyle}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                            <CheckBox x:Name="ThemeSmoothScrollingCheckBox"
+                                      Grid.Row="8"
+                                      Grid.Column="1"
+                                      Content="Smooth scrolling"
+                                      Foreground="{StaticResource TextPrimary-brush}"
+                                      Margin="{StaticResource FieldRowGap-thk}"
+                                      VerticalAlignment="Center"
+                                      Checked="ThemeSmoothScrollingCheckBox_Changed"
+                                      Unchecked="ThemeSmoothScrollingCheckBox_Changed" />
+
+                            <Separator Grid.Row="9"
+                                       Grid.ColumnSpan="2"
+                                       Margin="{StaticResource SettingsGeneralDividerMargin-thk}"
+                                       Background="{StaticResource BorderDefault-brush}" />
+
+                            <TextBlock Grid.Row="10"
+                                       Grid.Column="0"
                                        Text="Donation links"
                                        Style="{StaticResource FieldLabelStyle}"
                                        TextWrapping="Wrap"
                                        VerticalAlignment="Center" />
                             <CheckBox x:Name="ThemeShowDonationLinksCheckBox"
-                                      Grid.Row="8"
+                                      Grid.Row="10"
                                       Grid.Column="1"
                                       Content="Show donation links"
                                       Foreground="{StaticResource TextPrimary-brush}"

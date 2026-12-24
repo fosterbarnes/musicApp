@@ -74,6 +74,7 @@
                       Foreground="{StaticResource TextPrimary-brush}"
                       Padding="{StaticResource Zero-thk}"
                       ItemContainerStyle="{StaticResource SidebarListViewItemStyle}"
+                      VirtualizingPanel.ScrollUnit="Pixel"
                       SelectionChanged="LstPlaylists_SelectionChanged">
                 <ListView.ItemTemplate>
                     <DataTemplate>

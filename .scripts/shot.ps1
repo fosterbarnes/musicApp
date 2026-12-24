@@ -18,8 +18,9 @@ if ($Help) {
     Write-Host @'
 shot.ps1 [-View] <view>[,<view>...] [options]     Builds the current code, then one PNG per view.
 
-Views:    songs, albums, recentlyAdded, artists, genres, playlists, recentlyPlayed, queue, miniplayer,
+Views:    songs, albums, recentlyAdded, genres, playlists, recentlyPlayed, queue, miniplayer,
           visualizer, fractal, julia,
+          artists[/list|albums]   (picks the playing or first song's artist; -Song also opens its album)
           settings[/general|playback|library|shortcuts|theme|about],
           info[/details|artwork|lyrics|options|sorting|file]   (the -Song, else the playing or first song)
 -Size     default (as a normal launch leaves it) | max | WxH in window units, e.g. 1280x800

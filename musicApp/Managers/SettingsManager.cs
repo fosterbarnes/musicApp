@@ -23,6 +23,9 @@ namespace musicApp
             public VisualizerWindowStateSettings JuliaVisualizerWindow { get; set; } = new VisualizerWindowStateSettings();
             public PlayerSettings Player { get; set; } = new PlayerSettings();
             public string LastActiveView { get; set; } = "Library";
+
+            /// <summary>Artists view: true shows the selected artist as an album grid, false as a song list.</summary>
+            public bool ArtistsShowAlbums { get; set; }
         }
 
         /// <summary>Bounds are the windowed size, kept while fullscreen.</summary>

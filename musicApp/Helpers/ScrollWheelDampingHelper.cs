@@ -8,31 +8,43 @@ namespace musicApp.Helpers;
 
 public static class ScrollWheelDampingHelper
 {
-    private const double DeltaScale = 0.4;
+    /// <summary>Song lists: 87.6 px per notch, three 29 px rows (the Windows default).</summary>
+    public const double TrackListScale = 0.73;
 
-    public static void Attach(UIElement target)
+    private static readonly DependencyProperty DeltaScaleProperty = DependencyProperty.RegisterAttached(
+        "DeltaScale", typeof(double), typeof(ScrollWheelDampingHelper), new PropertyMetadata(SmoothScroll.DeltaScale));
+
+    /// <param name="deltaScale">Pixels per wheel unit (a notch is 120); the list must scroll in pixels.</param>
+    public static void Attach(UIElement target, double deltaScale = SmoothScroll.DeltaScale)
     {
         if (target == null)
             return;
 
+        target.SetValue(DeltaScaleProperty, deltaScale);
         target.PreviewMouseWheel -= OnPreviewMouseWheel;
         target.PreviewMouseWheel += OnPreviewMouseWheel;
     }
 
     private static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Handled)
+        if (e.Handled || sender is not DependencyObject source)
             return;
 
-        var scrollViewer = FindScrollViewer(sender as DependencyObject);
+        var scrollViewer = FindScrollViewer(source);
         if (scrollViewer == null)
             return;
 
-        var delta = e.Delta * DeltaScale;
+        var delta = e.Delta * (double)source.GetValue(DeltaScaleProperty);
+        e.Handled = true;
+        if (SmoothScroll.Enabled)
+        {
+            SmoothScroll.ScrollBy(scrollViewer, -delta);
+            return;
+        }
+
         var target = scrollViewer.VerticalOffset - delta;
         target = Math.Min(Math.Max(0, target), scrollViewer.ScrollableHeight);
         scrollViewer.ScrollToVerticalOffset(target);
-        e.Handled = true;
     }
 
     private static ScrollViewer? FindScrollViewer(DependencyObject? start)

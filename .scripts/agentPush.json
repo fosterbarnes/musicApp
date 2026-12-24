@@ -1,9 +1,0 @@
-{
-  "buildNotes": "buildNotes.md",
-  "subjectRules": "AGENTS.md \"buildNotes.txt (commit message)\"",
-  "version": true,
-  "tags": true,
-  "tests": true,
-  "release": true,
-  "appPaths": "^(musicApp/|\\.installer/|\\.res/(icon|svg)/|\\.version/)"
-}

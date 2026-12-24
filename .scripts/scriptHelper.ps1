@@ -16,7 +16,9 @@ $yapWords = "$repoRoot\.res\exe\YapBot.json"
 $versionFolder = "$repoRoot\.version"
 $version = "$versionFolder\version"
 $versionBuild = "$versionFolder\versionBuild"
-$buildNotes = "$repoRoot\buildNotes.txt"
+$commitFile = "$repoRoot\commit.md"
+$releaseFile = "$repoRoot\release.md"
+$stateFile = "$PSScriptRoot\releaseState.json"
 $readme = "$repoRoot\README.md"
 $installerFolder = "$repoRoot\.installer"
 $installerOutput = "$installerFolder\Output"
@@ -29,11 +31,6 @@ $wizardLargePng = "$iconDir\installer-wizard-large.png"
 $appPublisher = 'fosterbarnes'
 $appURL = "https://github.com/$appPublisher/$projectName"
 $ghRepo = "$appPublisher/$projectName"
-# Commit subject labels in decision order; AGENTS.md "buildNotes.txt" defines each.
-$commitLabels = 'fix', 'feat.', 'patch', 'perf.', 'deps.', 'scripts', 'cleanup', 'docs', 'misc.'
-# Paths that end up in the app, updater, or installers (the csproj and .iss includes). Keep in step
-# with them: a change here under a published version needs bumpVersion.ps1.
-$shippedPaths = '^(musicApp/|\.installer/|\.res/(icon|svg)/)'
 $imageSizes = @(16, 32, 48, 64, 128, 256)
 $pngInstallerSizes = @(512, 256, 128, 64, 32)
 $buildTargets = @(
@@ -78,123 +75,18 @@ function setVerBuildPlatform {
     $script:versionBuildContents = $Platform.Trim()
 }
 
-function requireVersionTag {
-    $tagWord = (readVerFile)[1]
-    if ($tagWord -cnotmatch '^[a-z]+[A-Z][a-z]*$') {
-        throw "Invalid version tag '$tagWord' on line 2 of $version`: run .scripts\bumpVersion.ps1 -RerollTag."
-    }
-    $tagWord
-}
-
-function setVersionTag {
-    param([Parameter(Mandatory)][string]$Tag)
-    if ($Tag -cnotmatch '^[a-z]+[A-Z][a-z]*$') { throw "Invalid tag '$Tag': expected one camelCase two-word tag" }
-    $lines = readVerFile
-    writeVerFile -SemVer $lines[0] -Tag $Tag -Build $lines[2]
-    $script:versionTagContents = $Tag
-    $Tag
-}
-
-# Returns $Count distinct random camelCase two-word tags without writing anything.
-function getVersionTags {
-    param([int]$Count = 1)
-    if (-not (Test-Path -LiteralPath $yapWords)) { throw "Missing word list $yapWords (private, gitignored)." }
-    $raw = Get-Content -LiteralPath $yapWords -Raw | ConvertFrom-Json
-    $words = @($raw | Where-Object { $_ -match '^[A-Za-z]+$' })
+# A random codename from the word list on this PC, in the format releases need.
+function getCodename {
+    if (-not (Test-Path -LiteralPath $yapWords)) { throw 'The codename word list is only on some PCs. Add a codename, like: newVersion.ps1 patch wittyTeapot' }
+    $words = @(Get-Content -LiteralPath $yapWords -Raw | ConvertFrom-Json | Where-Object { $_ -match '^[A-Za-z]{2,10}$' })
     if (-not $words.Count) { throw "No usable words found in $yapWords." }
-    $tags = [Collections.Generic.HashSet[string]]::new()
-    while ($tags.Count -lt $Count) {
-        $first = $words[[Security.Cryptography.RandomNumberGenerator]::GetInt32($words.Count)]
-        $second = $words[[Security.Cryptography.RandomNumberGenerator]::GetInt32($words.Count)]
-        [void]$tags.Add($first.ToLowerInvariant() + $second.Substring(0, 1).ToUpperInvariant() + $second.Substring(1).ToLowerInvariant())
-    }
-    @($tags)
+    $first, $second = 1..2 | ForEach-Object { $words[[Security.Cryptography.RandomNumberGenerator]::GetInt32($words.Count)].ToLowerInvariant() }
+    $first + $second.Substring(0, 1).ToUpperInvariant() + $second.Substring(1)
 }
 
-# Bumps line 1 (lower parts zeroed), rolls a new tag on line 2, keeps line 3.
-function bumpVersion {
-    param([ValidateSet('Patch', 'Minor', 'Major')][string]$Part = 'Patch')
-    $lines = readVerFile
-    $current = $lines[0]
-    if ($current -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Invalid version '$current' on line 1 of $version" }
-    $major, $minor, $patch = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3]
-    $next = switch ($Part) {
-        'Major' { "$($major + 1).0.0" }
-        'Minor' { "$major.$($minor + 1).0" }
-        default { "$major.$minor.$($patch + 1)" }
-    }
-    $tagWord = getVersionTags 1
-    writeVerFile -SemVer $next -Tag $tagWord -Build $lines[2]
-    "$current -> $next ($tagWord)"
-}
-
-# 'published' or 'missing' for the GitHub release v<version>. Anything else (offline, auth) throws,
-# so a push never runs on a guess.
-function getReleaseState {
-    $output = (& gh release view $releaseTag --repo $ghRepo --json tagName 2>&1 | Out-String).Trim()
-    if (-not $LASTEXITCODE) { return 'published' }
-    if ($output -match 'release not found') { return 'missing' }
-    throw "gh release view $releaseTag failed (exit $LASTEXITCODE): $output"
-}
-
-# Shipped files ($shippedPaths) that differ from what the published v<version> shipped, including
-# uncommitted and untracked ones.
-function getShippedChangesSinceRelease {
-    & git -C $repoRoot rev-parse --verify --quiet "refs/tags/$releaseTag" *> $null
-    if ($LASTEXITCODE) { throw "Tag $releaseTag is not in this clone: run git fetch --tags." }
-    $changed = @(& git -C $repoRoot -c core.safecrlf=false diff --name-only "refs/tags/$releaseTag" --)
-    if ($LASTEXITCODE) { throw "git diff failed (exit $LASTEXITCODE)." }
-    $changed += @(& git -C $repoRoot ls-files -o --exclude-standard)
-    if ($LASTEXITCODE) { throw "git ls-files failed (exit $LASTEXITCODE)." }
-    @($changed | Where-Object { $_ -match $shippedPaths })
-}
-
-# True when buildNotes.txt holds a new message: line 1 is set and differs from the last commit's
-# subject. The file is local (gitignored), so its line 1 is compared instead of a git diff.
-function testBuildNotesChanged {
-    if (-not (Test-Path -LiteralPath $buildNotes)) { return $false }
-    $subject = "$(Get-Content -LiteralPath $buildNotes -TotalCount 1)".Trim()
-    $last = (& git -C $repoRoot log -1 --format=%s | Out-String).Trim()
-    if ($LASTEXITCODE) { throw "git log failed (exit $LASTEXITCODE)." }
-    [bool]$subject -and $subject -ne $last
-}
-
-# buildNotes.md entries stamped after the last commit. The file is untracked and oldest-first, so
-# match "## yyyy-MM-dd (~HH:mm)" headings anywhere; that stamp sorts as text.
-function getNewBuildNotesEntries {
-    $notesMd = "$repoRoot\buildNotes.md"
-    if (-not (Test-Path -LiteralPath $notesMd)) { return @() }
-    $head = (& git -C $repoRoot log -1 --format=%cd --date=format-local:'%Y-%m-%d (~%H:%M)' | Out-String).Trim()
-    if ($LASTEXITCODE) { throw "git log failed (exit $LASTEXITCODE)." }
-    $entries = [Collections.Generic.List[string]]::new()
-    $inNew = $false
-    foreach ($line in [IO.File]::ReadAllLines($notesMd)) {
-        if ($line.StartsWith('## ')) {
-            $inNew = $line -match '^## (\d{4}-\d{2}-\d{2} \(~\d{2}:\d{2}\))' -and [string]::CompareOrdinal($Matches[1], $head) -gt 0
-        } elseif ($line -eq '---') {
-            $inNew = $false
-        }
-        if ($inNew) { $entries.Add($line) }
-    }
-    @($entries)
-}
-
-# Throws unless $Subject is "<Prefix> [<label> > <summary>]", optionally "; <label> > <summary>".
-# Summaries: no edge spaces, no trailing period, none of [ ] > ;. .NET regex is case-sensitive.
-function assertCommitSubject {
-    param([Parameter(Mandatory)][string]$Subject, [Parameter(Mandatory)][string]$Prefix)
-    $labels = ($commitLabels | ForEach-Object { [regex]::Escape($_) }) -join '|'
-    $segment = "($labels) > [^\s\[\]>;](?:[^\[\]>;]*[^\s.\[\]>;])?"
-    $match = [regex]::Match($Subject, "^$([regex]::Escape($Prefix)) \[$segment(?:; $segment)?\]$")
-    if (-not $match.Success) {
-        throw "Line 1 must be '$Prefix [<label> > <summary>]', optionally '; <label> > <summary>'. " +
-            "Labels: $($commitLabels -join ' ')"
-    }
-    $first, $second = $match.Groups[1].Value, $match.Groups[2].Value
-    if ($second -and $first -eq $second) { throw "Line 1 repeats label '$first'; merge the segments." }
-    if ($second -and 'misc.' -in $first, $second) { throw "'misc.' must be the only segment." }
-    if ($Subject -match '[^\x20-\x7E]') { throw 'Line 1 must be plain ASCII.' }
-    if ($Subject.Length -gt 72) { throw "Line 1 is $($Subject.Length) characters; the limit is 72." }
+function assertCodename {
+    param([string]$Codename)
+    if ($Codename -cnotmatch '^[a-z]{2,10}[A-Z][a-z]{1,9}$') { throw "Invalid codename '$Codename'. Expected two words like wittyTeapot, 2 to 10 letters each." }
 }
 
 function getReleaseTagSegment {
@@ -537,20 +429,54 @@ function Merge-FeaturesFromTasks {
 function buildAll {
     param([string]$Architecture)
     $stepArgs = @()
-    if ($Architecture) { $stepArgs = @('-Architecture', $Architecture) }
+    if ($Architecture) { $stepArgs = @($Architecture) }
     $previousPipeline = $env:BASE_BUILD_PIPELINE
     try {
         $env:BASE_BUILD_PIPELINE = '1'
         runNativeCommand -FilePath "$PSScriptRoot\build.ps1" -ArgumentList $stepArgs -Name 'build.ps1'
         runNativeCommand -FilePath "$PSScriptRoot\buildInstaller.ps1" -ArgumentList $stepArgs -Name 'buildInstaller.ps1'
-        runNativeCommand -FilePath "$PSScriptRoot\taskCounter.ps1" -ArgumentList @() -Name 'taskCounter.ps1'
-        runNativeCommand -FilePath "$PSScriptRoot\writeFeatures.ps1" -ArgumentList @() -Name 'writeFeatures.ps1'
-        runNativeCommand -FilePath "$PSScriptRoot\updateReadme.ps1" -ArgumentList @() -Name 'updateReadme.ps1'
-        runNativeCommand -FilePath "$PSScriptRoot\countCode.ps1" -ArgumentList @() -Name 'countCode.ps1'
-        runNativeCommand -FilePath "$PSScriptRoot\syncWeb.ps1" -ArgumentList @() -Name 'syncWeb.ps1'
     } finally {
         $env:BASE_BUILD_PIPELINE = $previousPipeline
     }
+}
+
+# The tests don't include the app itself, so it is built too. Its own output folder leaves a running debug copy alone.
+function runTests {
+    runNativeCommand dotnet @('build', $csproj, '-c', 'Debug', "-p:OutDir=$appRoot\obj\check\", '-nologo', '-v:q') 'dotnet build'
+    runNativeCommand dotnet @('test', "$repoRoot\musicApp.Tests\musicApp.Tests.csproj", '-nologo') 'dotnet test'
+}
+
+# The tracked files a release rewrites, all before its commit.
+$generatedFiles = 'README.md', '.md/ToDo.md', '.md/Features.md', '.md/scc.txt', 'musicApp.info/index.html', '.version/version', '.version/versionBuild'
+
+function updateGeneratedFiles {
+    $previousPipeline = $env:BASE_BUILD_PIPELINE
+    try {
+        $env:BASE_BUILD_PIPELINE = '1'
+        # A full build ends on portable, so the committed files already have to say so.
+        setVerBuildPlatform 'portable'
+        foreach ($name in 'taskCounter', 'writeFeatures', 'updateReadme', 'countCode', 'syncWeb') {
+            $global:LASTEXITCODE = 0
+            runNativeCommand -FilePath "$PSScriptRoot\$name.ps1" -ArgumentList @() -Name "$name.ps1"
+        }
+    } finally {
+        $env:BASE_BUILD_PIPELINE = $previousPipeline
+    }
+}
+
+# True when the README, website and version files are ready for this version.
+function testGeneratedFiles {
+    $link = "/releases/download/$releaseTag/$(buildAssetName -Kind Installer -Architecture x64)"
+    foreach ($file in $readme, $siteIndex) { if (-not [IO.File]::ReadAllText($file).Contains($link)) { return $false } }
+    [IO.File]::ReadAllText($version).Replace("`r", '') -ceq "$versionContents`n$versionTagContents`nportable" -and
+        [IO.File]::ReadAllText($versionBuild).Replace("`r", '') -ceq "portable`n"
+}
+
+function getInnoSetup {
+    $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue)?.Source
+    if (-not $iscc) { $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
+    if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup compiler not found: $iscc" }
+    $iscc
 }
 
 $versionLines = readVerFile
@@ -560,5 +486,79 @@ $versionBuildContents = $versionLines[2].Trim()
 $releaseTag = "v$versionContents"
 $tasksRaw = Get-Content -LiteralPath $tasks -Raw -Encoding UTF8
 $featuresRaw = Get-Content -LiteralPath $features -Raw -Encoding UTF8
+
+function invokeGit { runNativeCommand git $args "git $args" }
+
+# The drafts and the release state may never end up in a commit.
+function assertIgnored {
+    $files = 'commit.md', 'release.md', '.scripts/releaseState.json', '.scripts/releaseState.json.tmp'
+    if (invokeGit ls-files @files) { throw 'A draft or release state file is staged or tracked.' }
+    foreach ($file in $files) {
+        git check-ignore -q $file
+        if ($LASTEXITCODE) { throw "Missing ignore rule for $file." }
+    }
+}
+
+# commit.md is the next commit message: a subject, a blank line and an optional body.
+function readCommit {
+    if (-not (Test-Path -LiteralPath $commitFile)) { return }
+    $lines = [IO.File]::ReadAllLines($commitFile)
+    if (-not $lines.Count -or -not $lines[0].Trim()) { throw 'Empty commit.md.' }
+    if ($lines.Count -gt 1 -and $lines[1].Trim()) { throw 'commit.md needs a blank line after the first line.' }
+    @{ Subject = $lines[0].Trim(); Body = (($lines | Select-Object -Skip 2) -join "`n").Trim() }
+}
+
+function assertSubject {
+    param([Parameter(Mandatory)][string]$Subject, [switch]$Release)
+    $prefix = $Release ? "$([regex]::Escape("$releaseTag $versionTagContents")) " : ''
+    $part = '[a-z]+\.? > (?! )[^\[\]>;]+(?<! )'
+    if ($Subject.Length -gt 100 -or $Subject -match '[^\x20-\x7E]' -or $Subject -cnotmatch "^$prefix\[$part(?:; $part)?\]$") {
+        throw "Invalid subject. Expected $($Release ? "$releaseTag $versionTagContents " : '')[label > summary] with up to two labels, in 100 plain characters or fewer."
+    }
+}
+
+function saveCommit {
+    param([Parameter(Mandatory)][hashtable]$Notes, [switch]$Amend)
+    invokeGit add --all
+    assertIgnored
+    $options = @(if ($Amend) { '--amend' }; '-m', $Notes.Subject; if ($Notes.Body) { '-m', $Notes.Body })
+    invokeGit commit @options
+}
+
+# The branch that is checked out, as long as origin is this project on GitHub.
+function getPushBranch {
+    $origin = @(git config --get-all remote.origin.pushurl)
+    if (-not $origin) { $origin = @(git config --get-all remote.origin.url) }
+    if ($origin.Count -ne 1 -or $origin[0] -notmatch "^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)$([regex]::Escape($ghRepo))(\.git)?/?$") {
+        throw "Expected origin to push to $ghRepo on GitHub."
+    }
+    $branch = invokeGit branch --show-current
+    if (-not $branch) { throw 'No branch is checked out.' }
+    $branch
+}
+
+function getRemoteHead {
+    param([Parameter(Mandatory)][string]$Branch)
+    $ref = invokeGit ls-remote origin "refs/heads/$Branch"
+    if (-not $ref) { throw "origin has no $Branch branch yet. Push it with push.ps1 first." }
+    ($ref -split '\s')[0]
+}
+
+function assertAncestor {
+    param([Parameter(Mandatory)][string]$Hash)
+    git merge-base --is-ancestor $Hash HEAD
+    if ($LASTEXITCODE) { throw "This branch does not contain $Hash. Fetch, and check whether the history has split." }
+}
+
+function assertPushed {
+    param([Parameter(Mandatory)][string]$Branch)
+    if ((getRemoteHead $Branch) -cne (invokeGit rev-parse HEAD)) { throw "origin/$Branch does not have the latest commit." }
+}
+
+function pushBranch {
+    param([Parameter(Mandatory)][string]$Branch)
+    invokeGit push --set-upstream origin "HEAD:refs/heads/$Branch"
+    assertPushed $Branch
+}
 
 Set-Location -LiteralPath $repoRoot

@@ -158,6 +158,35 @@ public class PlaybackQueueTests
     }
 
     [Fact]
+    public void StartShuffledPlaysEverySongOnceAndUndoRestoresTheOldOrder()
+    {
+        var songs = Songs("abcdefghij");
+        var q = new PlaybackQueue(new Random(4));
+        q.Start(songs, songs[0]);
+
+        Assert.True(q.StartShuffled(songs, songs[6]));
+        Assert.True(q.IsShuffled);
+        Assert.Equal("g", q.Current?.Title);
+        Assert.NotEqual("gabcdefhij", Titles(q));
+        Assert.Equal("abcdefghij", string.Concat(Titles(q).OrderBy(c => c)));
+
+        Assert.True(q.TryUndo());
+        Assert.Equal("gbcdefhij", Titles(q));
+    }
+
+    [Fact]
+    public void StartShuffledWithAnUnknownSongChangesNothing()
+    {
+        var songs = Songs("abc");
+        var q = new PlaybackQueue(new Random(5));
+        q.Start(songs, songs[0]);
+
+        Assert.False(q.StartShuffled(songs, Songs("z")[0]));
+        Assert.False(q.IsShuffled);
+        Assert.Equal("abc", Titles(q));
+    }
+
+    [Fact]
     public void StartingAfterAClearedQueueKeepsItsUndo()
     {
         var songs = Songs("abcd");

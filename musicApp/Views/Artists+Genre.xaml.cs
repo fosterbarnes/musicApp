@@ -26,8 +26,80 @@ namespace musicApp.Views
         private int _itemsSourceCount = -1;
         private INotifyCollectionChanged? _libraryCollectionNotify;
         private readonly ObservableCollection<string> _namesList = new ObservableCollection<string>();
+        private AlbumsView? _albums;
+        private string? _albumsArtist; // artist the album grid was last filled for
+        private bool _showAlbums;
 
         protected override TrackListView TrackList => trackList;
+
+        private bool IsArtists => string.Equals(ViewName, "Artists", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Artists only: show the selected artist as an album grid instead of a song list.</summary>
+        public bool ShowAlbums
+        {
+            get => _showAlbums;
+            set
+            {
+                if (_showAlbums == value || !IsArtists)
+                    return;
+                _showAlbums = value;
+                UpdateLayoutToggle();
+                ApplySidebarSelectionToRightPane();
+            }
+        }
+
+        /// <summary>The user switched between song list and albums (not raised when set from code).</summary>
+        public event EventHandler<bool>? ShowAlbumsChanged;
+        public event EventHandler<string>? ArtistNavigationRequested;
+        public event EventHandler<string>? GenreNavigationRequested;
+
+        public override Song? SelectedTrack => _showAlbums ? _albums?.GetDefaultPlayTrack() : base.SelectedTrack;
+
+        public override IReadOnlyList<Song> GetSelectedTracks() =>
+            _showAlbums ? _albums?.GetSelectedTracks() ?? Array.Empty<Song>() : base.GetSelectedTracks();
+
+        public override void RefreshTrackListBindings()
+        {
+            base.RefreshTrackListBindings();
+            RefreshAlbums();
+        }
+
+        /// <summary>Rebuilds the album grid after tags, art or the library changed. No-op for the song list.</summary>
+        public void RefreshAlbums()
+        {
+            if (_showAlbums)
+                ApplySidebarSelectionToRightPane();
+        }
+
+        private void BtnSongListLayout_Click(object sender, RoutedEventArgs e) => ChooseLayout(albums: false);
+
+        private void BtnAlbumsLayout_Click(object sender, RoutedEventArgs e) => ChooseLayout(albums: true);
+
+        private void ChooseLayout(bool albums)
+        {
+            if (_showAlbums == albums)
+                return;
+            ShowAlbums = albums;
+            ShowAlbumsChanged?.Invoke(this, albums);
+        }
+
+        private void UpdateLayoutToggle()
+        {
+            layoutToggle.Visibility = IsArtists ? Visibility.Visible : Visibility.Collapsed;
+            SectionSegmentUi.ApplySegmentStates(this, new[] { btnSongListLayout, btnAlbumsLayout }, _showAlbums ? 1 : 0);
+        }
+
+        private AlbumsView EnsureAlbums()
+        {
+            if (_albums != null)
+                return _albums;
+            _albums = new AlbumsView { BrowseMode = AlbumsBrowseMode.Artist };
+            WireAlbums(_albums);
+            _albums.ArtistNavigationRequested += (_, name) => ArtistNavigationRequested?.Invoke(this, name);
+            _albums.GenreNavigationRequested += (_, name) => GenreNavigationRequested?.Invoke(this, name);
+            albumsHost.Content = _albums;
+            return _albums;
+        }
 
         public ArtistGenreView()
         {
@@ -37,7 +109,14 @@ namespace musicApp.Views
             trackList.ContextMenuViewName = ViewName;
             WireTrackList();
             emptyLibraryOverlay.AddMusicFolderRequested += (_, __) => AddMusicFolderRequested?.Invoke(this, EventArgs.Empty);
-            Loaded += (_, _) => UpdateSidebarTitleAndPlaceholder();
+            UpdateLayoutToggle();
+            Loaded += (_, _) =>
+            {
+                UpdateSidebarTitleAndPlaceholder();
+                // Leaving the view cancels an album grid build that was still running.
+                if (_albums is { NeedsRebuild: true })
+                    RefreshAlbums();
+            };
         }
 
         public event EventHandler? AddMusicFolderRequested;
@@ -93,12 +172,27 @@ namespace musicApp.Views
                 return;
             }
 
+            if (_showAlbums)
+            {
+                // Like Albums: marks the song when its album is open, without opening albums on every skip.
+                _albums?.SelectTrack(track, grabFocus);
+                return;
+            }
+
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 var matched = FindTrackInCurrentList(track);
                 if (matched != null)
                     trackList.ScrollToSong(matched, grabFocus);
             }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        /// <summary>"Show in Artists": selects the track, opening its album when albums are shown.</summary>
+        public void RevealTrack(Song track)
+        {
+            SelectTrack(track);
+            if (_showAlbums && track != null && RecentlyAddedPlaybackOrder.HasAlbum(track))
+                _albums?.SelectAlbum(track);
         }
 
         /// <summary>Select an artist by name and scroll it into view. No-op if not in Artists view or name not found.</summary>
@@ -134,6 +228,7 @@ namespace musicApp.Views
                 view.trackList.ViewName = "Songs";
                 view.trackList.ContextMenuViewName = name;
                 view.UpdateSidebarTitleAndPlaceholder();
+                view.UpdateLayoutToggle();
                 view.RefreshNamesList();
             }
         }
@@ -197,6 +292,7 @@ namespace musicApp.Views
                 trackList.CurrentPlaylist = null;
                 trackList.ItemsSource = null;
                 trackList.Visibility = Visibility.Collapsed;
+                albumsHost.Visibility = Visibility.Collapsed;
                 placeholderText.Visibility = Visibility.Collapsed;
                 emptyLibraryOverlay.Visibility = Visibility.Visible;
                 return;
@@ -209,6 +305,7 @@ namespace musicApp.Views
                 trackList.CurrentPlaylist = null;
                 trackList.ItemsSource = null;
                 trackList.Visibility = Visibility.Collapsed;
+                albumsHost.Visibility = Visibility.Collapsed;
                 placeholderText.Visibility = Visibility.Visible;
                 return;
             }
@@ -220,9 +317,19 @@ namespace musicApp.Views
                 : tracks.Where(t => string.Equals(t.Genre, selectedName, StringComparison.OrdinalIgnoreCase)).ToList();
 
             trackList.CurrentPlaylist = null;
-            trackList.ItemsSource = filtered;
-            trackList.Visibility = Visibility.Visible;
             placeholderText.Visibility = Visibility.Collapsed;
+            trackList.Visibility = _showAlbums ? Visibility.Collapsed : Visibility.Visible;
+            albumsHost.Visibility = _showAlbums ? Visibility.Visible : Visibility.Collapsed;
+            if (!_showAlbums)
+            {
+                trackList.ItemsSource = filtered;
+                return;
+            }
+
+            trackList.ItemsSource = null;
+            bool isNewArtist = !string.Equals(_albumsArtist, selectedName, StringComparison.OrdinalIgnoreCase);
+            _albumsArtist = selectedName;
+            EnsureAlbums().ShowArtistSongs(filtered, isNewArtist);
         }
 
         private Song? FindTrackInCurrentList(Song track) =>

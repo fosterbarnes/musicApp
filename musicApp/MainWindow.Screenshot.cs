@@ -37,6 +37,11 @@ namespace musicApp
             ("about", "About"),
         };
 
+        private static readonly (string Name, string Section)[] ArtistsShotSections =
+        {
+            ("list", "List"), ("albums", "Albums"),
+        };
+
         private static readonly (string Name, string Section)[] InfoShotSections =
         {
             ("details", "Details"), ("artwork", "Artwork"), ("lyrics", "Lyrics"), ("options", "Options"),
@@ -122,7 +127,18 @@ namespace musicApp
                 case "songs" or "library": ShowLibraryView(); return (this, false);
                 case "albums": ShowAlbumsView(); return (this, false);
                 case "recentlyadded": ShowRecentlyAddedView(); return (this, false);
-                case "artists": ShowArtistsView(); return (this, false);
+                case "artists":
+                    ShowArtistsView();
+                    if (ShotSection(shot, ArtistsShotSections) is { } layout && artistsViewControl != null)
+                    {
+                        artistsViewControl.ShowAlbums = layout == "Albums";
+                        var artistSong = CurrentTrack ?? FindShotSong(shot.Song);
+                        if (string.IsNullOrWhiteSpace(shot.Song))
+                            artistsViewControl.SelectTrack(artistSong);
+                        else
+                            artistsViewControl.RevealTrack(artistSong);
+                    }
+                    return (this, false);
                 case "genres": ShowGenresView(); return (this, false);
                 case "playlists": ShowPlaylistsView(); return (this, false);
                 case "recentlyplayed": ShowRecentlyPlayedView(); return (this, false);
@@ -141,7 +157,7 @@ namespace musicApp
                 case "julia": return (ShowShotVisualizer(Visualizer.VisualizerStyle.Julia), true);
                 default:
                     throw new ArgumentException($"Unknown view '{shot.View}'. Views: songs, albums, recentlyAdded, " +
-                        "artists, genres, playlists, recentlyPlayed, queue, settings/<section>, info/<section>, " +
+                        "artists[/list|albums], genres, playlists, recentlyPlayed, queue, settings/<section>, info/<section>, " +
                         "miniplayer, visualizer, fractal, julia.");
             }
         }

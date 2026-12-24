@@ -33,7 +33,14 @@ namespace musicApp.Views
         private void UpdateRowWidth()
         {
             RowWidth = BrowseMode == AlbumsBrowseMode.RecentlyAdded ? SectionHeaderWidth : _tilesPerRow * TileStrideX();
-            FlyoutPanelWidth = RowWidth;
+            FlyoutPanelWidth = BrowseMode == AlbumsBrowseMode.Artist
+                ? Math.Max(RowWidth, Math.Min(AvailableRowWidth(), FlyoutMinWidthWithArt))
+                : RowWidth;
+            FlyoutArtVisibility = BrowseMode == AlbumsBrowseMode.Artist && FlyoutPanelWidth < FlyoutMinWidthWithArt
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            if (_currentFlyout != null && _selectedAlbum != null)
+                UpdateFlyoutArrowOffset(_selectedAlbum);
         }
 
         /// <summary>Rebuilds the row list from <see cref="_entries"/>, keeping the open flyout under its album's row.</summary>
@@ -196,6 +203,7 @@ namespace musicApp.Views
         {
             if (rowIndex < 0 || ItemsHost is not { } host)
                 return;
+            SmoothScroll.Stop(_albumScrollViewer);
             AlbumGrid.UpdateLayout();
             if (!TryGetRowTop(rowIndex, out var top))
             {

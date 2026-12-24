@@ -177,6 +177,16 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="btnShuffleAll"
+                                Style="{StaticResource SidebarNavigationButton}"
+                                ToolTip="Shuffle and play every song in the library"
+                                Click="BtnShuffleAll_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ShuffleVariant" VerticalAlignment="Center" Margin="{StaticResource Right10-thk}"/>
+                                <TextBlock Text="Shuffle All" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
                         <!-- Pinned playlists (visible only when any playlist is pinned) -->
                         <StackPanel Visibility="{Binding HasPinnedPlaylists, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Separator Margin="{StaticResource SeparatorVerticalGap-thk}" Background="{StaticResource BorderDefault-brush}"/>

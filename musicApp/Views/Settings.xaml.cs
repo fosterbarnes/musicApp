@@ -36,6 +36,7 @@ namespace musicApp.Views
         private bool _sidebarLibraryActionCheckLoading;
         private bool _autoAddUiLoading;
         private bool _themeDonationLinksCheckLoading;
+        private bool _themeSmoothScrollingCheckLoading;
         private bool _libraryAlbumArtScanGuiBusy;
         private bool _generalFontUiLoading;
         private bool _visualizerUiLoading = true; // sliders raise ValueChanged during InitializeComponent
@@ -576,6 +577,16 @@ namespace musicApp.Views
                 _themeDonationLinksCheckLoading = false;
             }
 
+            _themeSmoothScrollingCheckLoading = true;
+            try
+            {
+                ThemeSmoothScrollingCheckBox.IsChecked = _preferences.Theme.SmoothScrolling;
+            }
+            finally
+            {
+                _themeSmoothScrollingCheckLoading = false;
+            }
+
             ApplyDonationLinksVisibility();
             BindShortcutRows();
         }
@@ -897,6 +908,7 @@ namespace musicApp.Views
                 _preferences.Playback.OutputBits = PlaybackOutputBitsUtil.Default;
 
             _preferences.Theme.ShowDonationLinks = ThemeShowDonationLinksCheckBox.IsChecked == true;
+            _preferences.Theme.SmoothScrolling = ThemeSmoothScrollingCheckBox.IsChecked == true;
             ReadVisualizerUi();
         }
 
@@ -1060,6 +1072,16 @@ namespace musicApp.Views
             PreferencesManager.Instance.SavePreferencesSync(_preferences);
             NotifyMainWindowIfOwner();
             RefreshPlaybackNormalizationStatsLine();
+        }
+
+        private void ThemeSmoothScrollingCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_themeSmoothScrollingCheckLoading)
+                return;
+            PreferencesManager.EnsureInitialized(_preferences);
+            _preferences.Theme.SmoothScrolling = ThemeSmoothScrollingCheckBox.IsChecked == true;
+            PreferencesManager.Instance.SavePreferencesSync(_preferences);
+            NotifyMainWindowIfOwner();
         }
 
         private void ThemeShowDonationLinksCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -1237,6 +1259,7 @@ namespace musicApp.Views
             if (Owner is MainWindow main)
             {
                 main.ApplySidebarPreferences();
+                main.ApplyScrollPreferences();
                 main.ApplyPlaybackPreferences();
                 main.ApplyShortcutPreferences();
                 main.ApplyAutoAddPreferences();

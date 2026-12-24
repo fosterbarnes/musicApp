@@ -17,7 +17,9 @@ namespace musicApp.Views
     public enum AlbumsBrowseMode
     {
         AllAlbums,
-        RecentlyAdded
+        RecentlyAdded,
+        /// <summary>One artist's songs, inside the Artists view: albums by title, then songs that have no album.</summary>
+        Artist
     }
 
     public enum AlbumsGridRebuildPhase
@@ -39,6 +41,13 @@ namespace musicApp.Views
         public const double FlyoutArtSize = 280;
         private const int BaseFlyoutRowsPerColumn = 10;
         private const double FlyoutTrackRowHeight = 24;
+        // Artists has less room: there the flyout grows past a short row up to this width, and hides its cover
+        // (the tile above shows it) when it can't reach it, or song titles have no space.
+        private const double FlyoutMinWidthWithArt = 700;
+
+        // Albums and Artists each have a grid, but tile art is decoded at one size (AlbumGridItem.ArtPx), so the
+        // size slider is shared: a grid takes it over when it is shown.
+        private static double _sharedSizePercent = 50;
 
         public double AlbumSizePercent
         {
@@ -125,6 +134,19 @@ namespace musicApp.Views
                 typeof(double),
                 typeof(AlbumsView),
                 new PropertyMetadata(600d));
+
+        public Visibility FlyoutArtVisibility
+        {
+            get => (Visibility)GetValue(FlyoutArtVisibilityProperty);
+            set => SetValue(FlyoutArtVisibilityProperty, value);
+        }
+
+        public static readonly DependencyProperty FlyoutArtVisibilityProperty =
+            DependencyProperty.Register(
+                nameof(FlyoutArtVisibility),
+                typeof(Visibility),
+                typeof(AlbumsView),
+                new PropertyMetadata(Visibility.Visible));
 
         public Thickness FlyoutMargin
         {
@@ -243,6 +265,7 @@ namespace musicApp.Views
                 return;
 
             double percent = Math.Clamp((double)e.NewValue, 0d, 100d);
+            _sharedSizePercent = percent;
             double newSize = AlbumTileMinSize + (percent / 100d) * (AlbumTileMaxSize - AlbumTileMinSize);
 
             if (view._isDraggingSlider && view._dragScaleTransform != null)
@@ -287,7 +310,7 @@ namespace musicApp.Views
         // Template parts of AlbumGrid (Albums.xaml), found once in the constructor.
         private readonly ScrollViewer _albumScrollViewer;
         private readonly ItemsPresenter _itemsPresenter;
-        private readonly FrameworkElement _rowSpace; // the ScrollContentPresenter: viewport minus padding
+        private FrameworkElement _rowSpace; // the ScrollContentPresenter: viewport minus padding
 
         private bool _isDraggingSlider;
         private double _dragStartTileSize;
@@ -298,6 +321,7 @@ namespace musicApp.Views
         private bool _isRebuilding;
         private int _rebuildGeneration;
         private bool _suppressBrowseModeRebuild;
+        private bool _scrollToTopOnRebuild; // the grid is changing to another artist
 
         public Action<AlbumsGridRebuildPhase, int, int, int>? AlbumGridRebuildStatus { get; set; }
 
@@ -310,19 +334,15 @@ namespace musicApp.Views
             _albumScrollViewer.ApplyTemplate();
             _itemsPresenter = AlbumGrid.Template.FindName("PART_ItemsPresenter", AlbumGrid) as ItemsPresenter
                 ?? throw new InvalidOperationException("AlbumGrid template has no PART_ItemsPresenter");
-            _rowSpace = _albumScrollViewer.Template.FindName("PART_ScrollContentPresenter", _albumScrollViewer) as FrameworkElement
-                ?? throw new InvalidOperationException("ScrollViewer template has no PART_ScrollContentPresenter");
             // The row width follows the space next to the scrollbar, so re-chunk when it changes. Read from the
             // content presenter, not the items presenter: the slider drag scales the items presenter.
-            _rowSpace.SizeChanged += (_, e) =>
-            {
-                if (e.WidthChanged)
-                    RechunkRowsKeepingPlace();
-            };
+            _rowSpace = FindRowSpace();
+            _rowSpace.SizeChanged += RowSpace_SizeChanged;
             _albumScrollViewer.ScrollChanged += AlbumScrollViewer_ScrollChanged;
             ScrollWheelDampingHelper.Attach(_albumScrollViewer);
             emptyLibraryOverlay.AddMusicFolderRequested += (_, __) => AddMusicFolderRequested?.Invoke(this, EventArgs.Empty);
             AlbumGrid.ItemsSource = _rows;
+            AlbumSizePercent = _sharedSizePercent;
             AlbumGridItem.ArtPx = GridArtPx;
 
             _collectionChangeRebuildDebounce = new DispatcherTimer(DispatcherPriority.Background)
@@ -339,12 +359,40 @@ namespace musicApp.Views
 
             Loaded += (_, __) =>
             {
+                RefreshRowSpace();
+                AlbumSizePercent = _sharedSizePercent;
                 UpdateSortBarVisibility();
                 SyncSectionHeaderWidth();
                 UpdateEmptyLibraryOverlay();
             };
             Unloaded += AlbumsView_OnUnloaded;
             SizeChanged += AlbumsView_SizeChanged;
+        }
+
+        private FrameworkElement FindRowSpace() =>
+            _albumScrollViewer.Template.FindName("PART_ScrollContentPresenter", _albumScrollViewer) as FrameworkElement
+                ?? throw new InvalidOperationException("ScrollViewer template has no PART_ScrollContentPresenter");
+
+        /// <summary>
+        /// Inside the Artists view the scroll viewer picks up that view's copy of the ScrollViewer style and gets new
+        /// template parts; the presenter found in the constructor then never has a size again.
+        /// </summary>
+        private void RefreshRowSpace()
+        {
+            _albumScrollViewer.ApplyTemplate();
+            var current = FindRowSpace();
+            if (ReferenceEquals(current, _rowSpace))
+                return;
+            _rowSpace.SizeChanged -= RowSpace_SizeChanged;
+            _rowSpace = current;
+            _rowSpace.SizeChanged += RowSpace_SizeChanged;
+            RechunkRowsKeepingPlace();
+        }
+
+        private void RowSpace_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (e.WidthChanged)
+                RechunkRowsKeepingPlace();
         }
 
         internal void SyncSectionHeaderWidth()

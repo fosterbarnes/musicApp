@@ -261,6 +261,7 @@ namespace musicApp.Views
             if (index < 0 || ItemsHost is not { } host)
                 return;
 
+            SmoothScroll.Stop(_albumScrollViewer);
             AlbumGrid.UpdateLayout();
             if (AlbumGrid.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement)
             {
@@ -429,7 +430,12 @@ namespace musicApp.Views
             var showInAlbumsItem = TrackContextMenuHelper.FindMenuItemByHeader(menu.Items, "Show in Albums");
             var showInQueueItem = TrackContextMenuHelper.FindMenuItemByHeader(menu.Items, "Show in Queue");
             bool isInQueue = _contextMenuSong != null && mainWindow?.IsTrackInQueue(_contextMenuSong) == true;
-            var viewTag = BrowseMode == AlbumsBrowseMode.RecentlyAdded ? "RecentlyAdded" : "Albums";
+            var viewTag = BrowseMode switch
+            {
+                AlbumsBrowseMode.RecentlyAdded => "RecentlyAdded",
+                AlbumsBrowseMode.Artist => "Artists",
+                _ => "Albums"
+            };
             TrackContextMenuHelper.ApplyShowInMenuVisibility(
                 viewTag, showInArtistsItem, showInSongsItem, showInAlbumsItem, showInQueueItem, isInQueue);
         }
@@ -465,7 +471,9 @@ namespace musicApp.Views
         {
             int rowIndex = RowIndexOf(album);
             int slot = rowIndex >= 0 && _rows[rowIndex] is AlbumTileRow row ? row.Albums.IndexOf(album) : 0;
-            FlyoutArrowOffset = new Thickness(slot * TileStrideX() + CurrentTileSize / 2 - 10, 0, 0, 0);
+            // Row and flyout are both centered, so a wider flyout starts left of the first tile.
+            double rowStart = (FlyoutPanelWidth - RowWidth) / 2;
+            FlyoutArrowOffset = new Thickness(rowStart + slot * TileStrideX() + CurrentTileSize / 2 - 10, 0, 0, 0);
         }
 
         private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject

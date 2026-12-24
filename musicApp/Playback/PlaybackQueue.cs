@@ -82,6 +82,20 @@ public sealed class PlaybackQueue
         return true;
     }
 
+    /// <summary>
+    /// Turns shuffle on and starts the tracks with the given one first. The old queue is kept for undo in the
+    /// order it had, which <see cref="SetShuffle"/> followed by <see cref="Start"/> would have shuffled.
+    /// </summary>
+    public bool StartShuffled(IReadOnlyList<Song> tracks, Song first)
+    {
+        bool wasShuffled = IsShuffled;
+        IsShuffled = true;
+        if (Start(tracks, first))
+            return true;
+        IsShuffled = wasShuffled;
+        return false;
+    }
+
     public void Clear(bool offerUndo)
     {
         // An empty queue has nothing to restore and must not replace an earlier snapshot.

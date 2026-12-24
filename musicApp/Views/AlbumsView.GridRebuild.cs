@@ -114,6 +114,31 @@ namespace musicApp.Views
             ItemsSource = source;
         }
 
+        /// <summary>
+        /// Shows one artist's songs (<see cref="AlbumsBrowseMode.Artist"/>). A new artist starts at the top with no
+        /// album open, without the burst delay; the same artist with changed songs keeps its place.
+        /// </summary>
+        public void ShowArtistSongs(IReadOnlyList<Song> songs, bool isNewArtist)
+        {
+            if (!isNewArtist)
+            {
+                ItemsSource = songs;
+                return;
+            }
+
+            _pendingAlbumSelection = null;
+            _scrollToTopOnRebuild = true;
+            CloseAlbumDetail();
+            _itemsSource = songs;
+            _itemsSourceCount = songs.Count;
+            UpdateEmptyLibraryOverlay();
+            _rebuildCoalesceTimer?.Stop();
+            _ = RebuildAlbumItemsAsync(preserveViewState: true);
+        }
+
+        /// <summary>True when nothing was built yet, or leaving the view canceled the build.</summary>
+        public bool NeedsRebuild => _lastGridBuildBrowseMode == null;
+
         public bool TryRefreshAlbumGroupInPlace(Song track)
         {
             if (track == null || !TryGetAlbumGridGroupKey(track, out var albumTitle, out var artistKey))
@@ -438,12 +463,20 @@ namespace musicApp.Views
                 {
                     var rep = g.Tracks.MaxBy(t => t.DateAdded)!;
                     var item = g.IsSingleSong
-                        ? new AlbumGridItem(SingleSongTileTitle(rep), rep.Artist ?? string.Empty, rep) { IsSingleSong = true }
+                        ? SingleSongTile(rep)
                         : new AlbumGridItem(rep.Album ?? string.Empty, AlbumGroupArtist(rep), rep);
                     return (item, g.LastAdded);
                 })
                 .ToList();
         }
+
+        private static AlbumGridItem SingleSongTile(Song s) =>
+            new(SingleSongTileTitle(s), s.Artist ?? string.Empty, s) { IsSingleSong = true };
+
+        private static IEnumerable<AlbumGridItem> BuildSongsWithoutAlbum(IEnumerable<Song> songs) => songs
+            .Where(s => !RecentlyAddedPlaybackOrder.HasAlbum(s))
+            .Select(SingleSongTile)
+            .OrderBy(t => t.AlbumTitle, StringComparer.OrdinalIgnoreCase);
 
         // Untagged files read as "Unknown Title"; the file name says more.
         private static string SingleSongTileTitle(Song s) =>
@@ -542,8 +575,8 @@ namespace musicApp.Views
                 var browseMode = BrowseMode;
                 // Albums and Recently Added are different lists: the old scroll offset means nothing in
                 // the other one, so a mode switch starts at the top.
-                bool modeChanged = _lastGridBuildBrowseMode != browseMode;
-                if (modeChanged)
+                bool startAtTop = _lastGridBuildBrowseMode != browseMode || _scrollToTopOnRebuild;
+                if (startAtTop)
                 {
                     scrollRatio = null;
                     scrollOffsetPixels = null;
@@ -569,6 +602,8 @@ namespace musicApp.Views
                         return (r, r.OfType<AlbumGridItem>().ToList());
                     }
                     var grouped = BuildGroupedAlbums(songsSnapshot, sortMode, ct);
+                    if (browseMode == AlbumsBrowseMode.Artist)
+                        grouped.AddRange(BuildSongsWithoutAlbum(songsSnapshot));
                     return (grouped.Cast<object>().ToList(), grouped);
                 }, ct).ConfigureAwait(false);
 
@@ -585,8 +620,12 @@ namespace musicApp.Views
                     _entries = entries;
                     _albums = albums;
                     RebuildRows();
-                    if (modeChanged)
+                    if (startAtTop)
+                    {
+                        _scrollToTopOnRebuild = false;
+                        SmoothScroll.Stop(_albumScrollViewer);
                         _albumScrollViewer.ScrollToTop();
+                    }
                     AlbumGrid.UpdateLayout();
 
                     bool restoredExternalSelection = false;

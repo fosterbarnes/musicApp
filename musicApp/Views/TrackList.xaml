@@ -17,6 +17,7 @@
                   SelectionMode="Extended"
                   AlternationCount="2"
                   ItemContainerStyle="{StaticResource TrackGridListViewItemStyle}"
+                  VirtualizingPanel.ScrollUnit="Pixel"
                   ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                   Background="Transparent"
                   BorderThickness="0"

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Threading;
 using musicApp.Constants;
 using musicApp.Dialogs;
@@ -16,6 +18,7 @@ namespace musicApp
     public partial class MainWindow
     {
         private const string QueueUndoStatusMessage = "Previous queue available - Ctrl+Z or miniplayer";
+        private const int ShuffleAllStartAttempts = 25;
 
         private readonly Player _player = new(
             new AudioEngine(
@@ -47,6 +50,39 @@ namespace musicApp
             if (context == null && !_player.Queue.Contains(track))
                 context = filteredTracks.ToList();
             _player.Play(track, context);
+        }
+
+        private async void BtnShuffleAll_Click(object sender, RoutedEventArgs e)
+        {
+            var tracks = allTracks.Where(IsValidTrackWithPath).ToList();
+            if (tracks.Count == 0)
+            {
+                MessageDialog.Show(this, "Shuffle All", "There are no songs in your library yet.", MessageDialog.Buttons.Ok);
+                return;
+            }
+
+            // Off the UI thread, and only a few tries: checking files on an unplugged or offline drive is slow.
+            var first = await Task.Run(() =>
+            {
+                for (int i = 0; i < ShuffleAllStartAttempts; i++)
+                {
+                    var candidate = tracks[Random.Shared.Next(tracks.Count)];
+                    if (File.Exists(candidate.FilePath))
+                        return candidate;
+                }
+                return null;
+            });
+            if (first == null)
+            {
+                MessageDialog.Show(this, "Shuffle All",
+                    "Could not find the music files. Check that the drive they are on is connected.",
+                    MessageDialog.Buttons.Ok);
+                return;
+            }
+
+            _player.PlayShuffled(tracks, first);
+            titleBarPlayer.EnableShuffle();
+            SelectCurrentTrackInActiveView(false);
         }
 
         /// <summary>The ordered tracks for a play request, or null when it comes from the queue.</summary>

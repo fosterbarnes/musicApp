@@ -1,127 +1,125 @@
 #requires -Version 7.0
-# Packages the portable zip and installers prePush.ps1 built, tags v<version>, and publishes the GitHub
-# release with the buildNotes.txt body (below line 1) as notes. -DryRun prints the commands instead.
-param([Alias('n')][switch]$DryRun)
-$ErrorActionPreference = 'Stop'
+param([Alias('n')][switch]$DryRun, [switch]$Agent, [string]$AmendCommit, [Alias('h')][switch]$Help)
+if ($Help) {
+    Write-Host @'
+pushRelease.ps1 [-DryRun]: builds the pushed commit and publishes it as a GitHub release.
+Run newVersion.ps1, prePush.ps1 -ChecksOnly and push.ps1 first, and write the public notes in release.md.
+The files go up as a draft, are verified, then published. Repeat it to resume. -DryRun only checks.
+The download buttons and changelog link are added to the notes.
+agentPush.ps1 -Release runs the tests and commits too.
+'@
+    return
+}
 . "$PSScriptRoot\scriptHelper.ps1"
-Set-Location -LiteralPath $repoRoot
-$portableRelease = "$appRoot\bin\portable\Release\net10.0-windows"
-# An older build would ship under the new version's name, so the build must match the version file.
-$builtVersionFile = "$portableRelease\Version"
-$built = if (Test-Path -LiteralPath $builtVersionFile) { (readVerFile -LiteralPath $builtVersionFile)[0..1] -join ' ' } else { 'missing' }
-if ($built -ne "$versionContents $versionTagContents") {
-    throw "Portable build is '$built', not '$versionContents $versionTagContents': run prePush.ps1 first."
-}
-$portableZip = Join-Path $env:TEMP "musicApp_${versionContents}"
-if (Test-Path $portableZip) { Remove-Item $portableZip -Recurse -Force }
-Copy-Item -Path $portableRelease -Destination $portableZip -Recurse
-Write-Host "Portable Release output (copied to temp for zip): $portableZip"
-Write-Host "Version: $versionContents"
-if (Test-Path -LiteralPath $buildNotes) {
-    $lines = @([IO.File]::ReadAllLines($buildNotes))
-    if ($lines.Count -ge 2 -and $lines[1].Trim()) {
-        throw 'buildNotes.txt must have one blank line after the first line, then the release notes.'
+. "$PSScriptRoot\releaseHelper.ps1"
+assertIgnored
+if ($versionContents -notmatch '^\d+\.\d+\.\d+$') { throw "Only x.y.z versions can be released, not $versionContents." }
+assertCodename $versionTagContents
+
+$branch = getPushBranch
+$head = invokeGit rev-parse HEAD
+$remote = getRemoteHead $branch
+assertAncestor $remote
+$dirty = [bool](invokeGit --no-optional-locks status --porcelain)
+if (-not $Agent -and ($dirty -or $remote -cne $head -or $AmendCommit)) { throw 'Commit and push your changes before releasing.' }
+
+# Only the state file ties a tag or draft to this release. Git and GitHub show how far it got.
+$resuming = Test-Path -LiteralPath $stateFile
+$amend = [bool]$AmendCommit
+if ($resuming) {
+    $state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json -AsHashtable
+    if ($state.version -cne $versionContents -or $state.branch -cne $branch -or $state.commit -cne $head) {
+        throw 'releaseState.json does not match this checkout. Look at the pending release.'
     }
-    $releaseNotes = if ($lines.Count -gt 2) { (($lines[2..($lines.Count - 1)] -join "`n") -replace "`t", '    ').Trim() } else { '' }
-    if (-not $releaseNotes) { throw 'buildNotes.txt has no release notes below line 1.' }
-} else {
-    Write-Host ''
-    Write-Host 'Enter release notes:'
-    Write-Host 'Tabs will be converted to spaces for GitHub formatting.'
-    $releaseNotesLines = @()
-    $consecutiveEmptyLines = 0
-    $hasReleaseNotes = $false
+    if ($state.codename -cne $versionTagContents) { throw "The codename has to stay $($state.codename)." }
+    if ($dirty -and -not $amend) { throw 'There are new changes on top of the pending release. Look at them before continuing.' }
+}
 
-    while ($true) {
-        $line = Read-Host '>'
-        if ($line -eq '') {
-            $consecutiveEmptyLines++
-            if ($consecutiveEmptyLines -ge 2) { break }
-            $releaseNotesLines += ''
-        } else {
-            $line = $line -replace "`t", '    '
-            $releaseNotesLines += $line
-            $consecutiveEmptyLines = 0
-            $hasReleaseNotes = $true
-        }
+if ((github user).login -cne $appPublisher) { throw "Sign in to GitHub CLI as $appPublisher." }
+$all = getReleases
+$item = @($all | Where-Object tag_name -CEQ $releaseTag)
+if ($item.Count -gt 1) { throw "GitHub has several releases for $releaseTag." }
+$item = $item[0]
+if ($item) {
+    if (-not $resuming) { throw "GitHub already has a release or draft for $releaseTag." }
+    assertOwned $item
+} elseif ($resuming -and $state.draftId) { throw 'The recorded draft is missing from GitHub.' }
+$previous = $resuming ? $state.previousTag : (getPreviousTag $all)
+if ($previous) {
+    $previousCommit = getRemoteTag $previous
+    if (-not $previousCommit -or $previous -ceq $releaseTag) { throw "Cannot compare with the previous release '$previous'." }
+    assertAncestor $previousCommit
+}
+
+$tagged = getRemoteTag $releaseTag
+# Only a release commit made here, that never got a build or left this PC, may be replaced.
+if ($amend -and (-not $dirty -or -not $resuming -or -not $state.canAmend -or $state.commit -cne $AmendCommit -or
+        $state.artifacts.Count -or $remote -ceq $head -or $tagged -or $item)) {
+    throw 'Only an unpushed release commit whose build failed can be amended, and there has to be a fix.'
+}
+$linked = testGeneratedFiles
+if (-not $Agent -and -not $linked) { throw 'The README, website or version files are not ready for this version. Run prePush.ps1 -ChecksOnly and push that.' }
+$needsCommit = $amend -or ($Agent -and -not $resuming -and ($dirty -or -not $linked))
+if ($tagged -and ($tagged -cne $head -or $needsCommit)) { throw "The tag $releaseTag already exists on another commit." }
+if ($item -and -not $tagged) { throw "The tag $releaseTag is missing from GitHub." }
+
+$notes = $needsCommit ? (readCommit) : $null
+if ($needsCommit -and -not $amend -and -not $notes) { throw 'Missing commit.md.' }
+$notes ??= @{ Subject = invokeGit log -1 --format=%s; Body = (invokeGit log -1 --format=%b) -join "`n" }
+if ($Agent) {
+    assertSubject $notes.Subject -Release
+    $pushedVersion = @(invokeGit show "${remote}:.version/version")[0].Trim()
+    if (($needsCommit -or $remote -cne $head) -and [version]$versionContents -le [version]$pushedVersion) {
+        throw "A release needs a version newer than $pushedVersion. Run newVersion.ps1."
     }
-
-    if (-not $hasReleaseNotes) { throw 'No release notes entered.' }
-
-    $releaseNotes = $releaseNotesLines -join "`n"
 }
+# Installed copies read the codename from this title to work out the file names. Keep the format.
+$title = "$projectName $releaseTag $versionTagContents"
+$body = getReleaseBody $notes.Body $previous
+Write-Host "`nCommit: $($notes.Subject)`n$($notes.Body)`n`nRelease: $title`n$body`n`nFiles:`n$($assets -join "`n")`n"
 
-$releaseTagSegment = getReleaseTagSegment -Tag $versionTagContents
-Write-Host "VersionTag raw: '$versionTagContents' => segment: '$releaseTagSegment'"
-
-$v = $versionContents
-$finalPortable = Join-Path $env:TEMP "musicApp-v${v}-${releaseTagSegment}-portable.zip"
-$finalX64 = Join-Path $env:TEMP "musicApp-v${v}-${releaseTagSegment}-x64-installer.exe"
-$finalX86 = Join-Path $env:TEMP "musicApp-v${v}-${releaseTagSegment}-x86-installer.exe"
-$finalArm = Join-Path $env:TEMP "musicApp-v${v}-${releaseTagSegment}-arm64-installer.exe"
-$tagName = "v$v"
-# Installed updaters read the tag from this title (GitHubTagsVersionService.TryParseVersionTagFromReleaseName)
-# to build the asset names above. Keep the format.
-$releaseName = "musicApp v$v $versionTagContents"
-
-foreach ($p in @($finalPortable, $finalX64, $finalX86, $finalArm)) {
-    if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue }
-}
-
-runNativeCommand -FilePath '7z' -ArgumentList @('a', '-tzip', '-mx=5', $finalPortable, "$portableZip\*") -Name '7z portable zip'
-Copy-Item -Path "$installerOutput\musicApp-x64-installer.exe" -Destination $finalX64 -Force
-Copy-Item -Path "$installerOutput\musicApp-x86-installer.exe" -Destination $finalX86 -Force
-Copy-Item -Path "$installerOutput\musicApp-arm64-installer.exe" -Destination $finalArm -Force
-
+$published = $item -and -not $item.draft
+$ready = $published -or ($resuming -and (testDownloads))
+$needsChecks = $Agent -and (-not $resuming -or $amend)
+if (-not $ready) { assertBuildTools }
 if ($DryRun) {
-    Write-Host "Dry run: git tag $tagName"
-    Write-Host "Dry run: git push origin $tagName"
-    Write-Host "Dry run: gh release create $tagName"
-    Write-Host "Dry run: open $appURL/releases/tag/$tagName"
-    Remove-Item -Path $finalPortable, $finalX64, $finalX86, $finalArm, $portableZip -Recurse -Force -ErrorAction SilentlyContinue
+    if ($needsChecks) { Write-Host 'Would run the tests' }
+    if ($needsCommit) { Write-Host "Would update the README, task lists, website and version files, then $($amend ? 'amend the release commit' : 'commit everything')" }
+    if (-not $published) { Write-Host ($ready ? 'Would reuse the finished build' : 'Would build the installers and portable ZIP') }
+    if ($needsCommit -or $remote -cne $head) { Write-Host "Would push to origin/$branch" }
+    Write-Host ($published ? 'Would verify the published release' : "Would tag $releaseTag, then upload, verify and publish a draft")
     return
 }
 
-if (git tag -l $tagName) {
-    Write-Host "Local tag $tagName exists. Deleting..."
-    git tag -d $tagName
+if (-not $published) {
+    if ($needsChecks) {
+        $before = getSourceTree
+        runTests
+        if ($needsCommit) { updateGeneratedFiles }
+        $checked = getSourceTree
+        $edited = @(invokeGit diff-tree -r --name-only $before $checked) | Where-Object { $_ -cnotin $generatedFiles }
+        if ($edited) { throw "Files changed during the tests. Run this again. $($edited -join ', ')" }
+        if ((invokeGit rev-parse HEAD) -cne $head -or (getPushBranch) -cne $branch -or (getRemoteHead $branch) -cne $remote) {
+            throw 'The branch changed during the tests. Run this again.'
+        }
+    }
+    if ($needsCommit) {
+        saveCommit $notes -Amend:$amend
+        if ((invokeGit rev-parse 'HEAD^{tree}') -cne $checked) { throw 'The commit is not what was tested. Look at it before continuing.' }
+    }
+    if (-not $resuming -or $amend) {
+        $state = @{ version = $versionContents; codename = $versionTagContents; branch = $branch; previousTag = $previous
+            commit = invokeGit rev-parse HEAD; canAmend = $needsCommit; artifacts = @{}; draftId = $null }
+        saveState
+    }
+    if ($needsCommit -and (Test-Path -LiteralPath $commitFile)) { Remove-Item -LiteralPath $commitFile }
+    if (-not $ready) { buildRelease }
+    if ($remote -cne $state.commit) { pushBranch $branch }
+    if (-not $tagged) { invokeGit push origin "$($state.commit):refs/tags/$releaseTag" }
+    if ((getRemoteTag $releaseTag) -cne $state.commit) { throw "Could not verify the tag $releaseTag." }
+    publishDraft
 }
-
-$remoteTags = git ls-remote --tags origin | ForEach-Object { ($_ -split "`t")[1] }
-if ($remoteTags -contains "refs/tags/$tagName") {
-    Write-Host "Remote tag $tagName exists. Deleting..."
-    git push origin --delete $tagName
-}
-
-$rawBase = 'https://raw.githubusercontent.com/fosterbarnes/res/refs/heads/main/btn'
-$downloadsTable = @"
-### Downloads
-
-<table border="0">
-<tbody>
-<tr>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/$tagName/musicApp-${tagName}-${releaseTagSegment}-x64-installer.exe"><img src="$rawBase/x64Installer.svg" width="180" height="auto" alt="x64 installer"/></a></td>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/$tagName/musicApp-${tagName}-${releaseTagSegment}-x86-installer.exe"><img src="$rawBase/x86Installer.svg" width="180" height="auto" alt="x86 installer"/></a></td>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/$tagName/musicApp-${tagName}-${releaseTagSegment}-arm64-installer.exe"><img src="$rawBase/arm64.svg" width="180" height="auto" alt="arm64 installer"/></a></td>
-</tr>
-<tr>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/$tagName/musicApp-${tagName}-${releaseTagSegment}-portable.zip"><img src="$rawBase/portable.svg" width="180" height="auto" alt="portable .zip"/></a></td>
-</tr>
-</tbody>
-</table>
-
-### Release notes
-
-"@
-
-$finalReleaseNotes = $downloadsTable + $releaseNotes
-
-runNativeCommand git @('tag', $tagName) 'git tag'
-runNativeCommand git @('push', 'origin', $tagName) 'git push tag'
-runNativeCommand gh @('release', 'create', $tagName, $finalPortable, $finalX64, $finalX86, $finalArm, '--title', $releaseName, '--notes', $finalReleaseNotes, '--latest') 'gh release create'
-$releaseUrl = "$appURL/releases/tag/$tagName"
-Write-Host "Released $tagName`: $releaseUrl"
-if (-not $env:BASE_BUILD_PIPELINE) { openUrl $releaseUrl }
-
-Remove-Item -Path $finalPortable, $finalX64, $finalX86, $finalArm, $portableZip -Recurse -Force -ErrorAction SilentlyContinue
+assertPublished
+Remove-Item -LiteralPath $releaseFile, $stateFile
+if (-not $Agent -and -not $env:BASE_BUILD_PIPELINE) { openUrl "$appURL/releases/tag/$releaseTag" }
 closeOut 3

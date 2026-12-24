@@ -302,6 +302,7 @@
                                 </Grid.ColumnDefinitions>
 
                                 <StackPanel Grid.Column="0"
+                                            Visibility="{Binding FlyoutArtVisibility, RelativeSource={RelativeSource AncestorType=views:AlbumsView}}"
                                             Margin="30,0,0,0"
                                             VerticalAlignment="Center">
                                     <Border Width="{x:Static views:AlbumsView.FlyoutArtSize}"

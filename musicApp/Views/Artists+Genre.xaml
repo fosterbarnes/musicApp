@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:musicApp.Views"
              xmlns:views="clr-namespace:musicApp.Views"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d"
@@ -32,12 +33,41 @@
                        FontWeight="Bold"
                        Foreground="{StaticResource TextPrimary-brush}"
                        Margin="{StaticResource Bottom20-thk}"/>
+            <!-- Artists only: what the right side shows for the selected artist -->
+            <StackPanel x:Name="layoutToggle"
+                        Grid.Row="0"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Height="{StaticResource FieldHeight-size}"
+                        Margin="{StaticResource Right10-thk}">
+                <Button x:Name="btnSongListLayout"
+                        Width="{StaticResource ToolButton32-size}"
+                        Padding="{StaticResource Zero-thk}"
+                        Style="{StaticResource SectionSegmentInactiveStyle}"
+                        ToolTip="Show songs as a list"
+                        AutomationProperties.Name="Show songs as a list"
+                        Click="BtnSongListLayout_Click">
+                    <materialDesign:PackIcon Kind="FormatListBulleted"/>
+                </Button>
+                <Button x:Name="btnAlbumsLayout"
+                        Width="{StaticResource ToolButton32-size}"
+                        Margin="-1,0,0,0"
+                        Padding="{StaticResource Zero-thk}"
+                        Style="{StaticResource SectionSegmentInactiveStyle}"
+                        ToolTip="Show albums"
+                        AutomationProperties.Name="Show albums"
+                        Click="BtnAlbumsLayout_Click">
+                    <materialDesign:PackIcon Kind="ViewGrid"/>
+                </Button>
+            </StackPanel>
             <ListView x:Name="lstArtistsOrGenres"
                       Grid.Row="1"
                       Background="Transparent"
                       Foreground="{StaticResource TextPrimary-brush}"
                       Padding="0,0,0,18"
                       ItemContainerStyle="{StaticResource SidebarListViewItemStyle}"
+                      VirtualizingPanel.ScrollUnit="Pixel"
                       SelectionChanged="LstArtistsOrGenres_SelectionChanged">
                 <ListView.ItemTemplate>
                     <DataTemplate>
@@ -58,6 +88,10 @@
                                   ViewName="Songs"
                                   SingleClickPlays="False"
                                   Visibility="Collapsed"/>
+            <!-- Holds the album grid, created the first time it is shown -->
+            <ContentControl x:Name="albumsHost"
+                            Focusable="False"
+                            Visibility="Collapsed"/>
             <TextBlock x:Name="placeholderText"
                        Text="Select an artist"
                        Foreground="{StaticResource TextMuted-brush}"

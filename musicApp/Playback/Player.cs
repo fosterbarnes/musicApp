@@ -60,6 +60,13 @@ public sealed class Player : IDisposable
         LoadCurrent(autoPlay: true, isNewEntry: true);
     }
 
+    /// <summary>Turns shuffle on and plays the tracks as a new queue, starting with the given one.</summary>
+    public void PlayShuffled(IReadOnlyList<Song> tracks, Song first)
+    {
+        if (Queue.StartShuffled(tracks, first))
+            LoadCurrent(autoPlay: true, isNewEntry: true);
+    }
+
     public void PlayPause()
     {
         if (CurrentTrack == null)

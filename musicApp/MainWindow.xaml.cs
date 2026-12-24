@@ -208,6 +208,7 @@ namespace musicApp
             SetupSidebarWidthTracking();
 
             ApplySidebarPreferences();
+            ApplyScrollPreferences();
             ApplyPlaybackPreferences();
 
             var launch = App.TakeLaunchPending();
@@ -265,6 +266,11 @@ namespace musicApp
             genresViewControl = new ArtistGenreView { ViewName = "Genres" };
             playlistsViewControl = new PlaylistsView();
             playlistsViewControl.LibraryTracks = allTracks;
+
+            ApplyArtistsLayout();
+            artistsViewControl.ShowAlbumsChanged += OnArtistsShowAlbumsChanged;
+            artistsViewControl.ArtistNavigationRequested += AlbumsView_ArtistNavigationRequested;
+            artistsViewControl.GenreNavigationRequested += AlbumsView_GenreNavigationRequested;
 
             WireTrackListHost(songsView);
             WireTrackListHost(queueViewControl);
@@ -910,6 +916,7 @@ namespace musicApp
             RefreshVisibleViews();
             // Rebuild albums even when not visible so first-run art isn't stuck after scan.
             albumsViewControl?.RefreshAlbumGridFromLibrary();
+            artistsViewControl?.RefreshAlbums();
         }
 
         private void StartThumbnailCacheBackfillIfNeeded()
