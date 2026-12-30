@@ -238,6 +238,7 @@ public partial class InfoMetadataView : Window
         DiscNumberTextBox.Text = track.DiscNumber ?? string.Empty;
         DiscTotalTextBox.Text = track.DiscTotal > 0 ? track.DiscTotal.ToString() : string.Empty;
         BpmTextBox.Text = track.BeatsPerMinute > 0 ? track.BeatsPerMinute.ToString() : string.Empty;
+        _shownPlayCount = track.PlayCount;
         PlayCountTextBox.Text = track.PlayCount.ToString();
         CommentsTextBox.Text = track.Comment ?? string.Empty;
         CompilationCheckBox.IsChecked = track.IsCompilation;
@@ -274,6 +275,8 @@ public partial class InfoMetadataView : Window
             GenreComboBox.SelectedItem = null;
             GenreComboBox.Text = string.Empty;
         }
+
+        TryBuildEdit(out _shownEdit, out _);
 
         LoadAlbumArt(track);
         RefreshLyricsUi();
@@ -555,6 +558,8 @@ public partial class InfoMetadataView : Window
         return true;
     }
 
+    private TrackMetadataEdit _shownEdit = new();
+    private int _shownPlayCount;
     private int _pendingPlayCount;
     private bool _pendingFavorite;
 
@@ -579,7 +584,9 @@ public partial class InfoMetadataView : Window
     {
         if (_track == null)
             return;
-        _track.PlayCount = _pendingPlayCount;
+        // Only when edited: the song can have been played while this window was open.
+        if (_pendingPlayCount != _shownPlayCount)
+            _track.PlayCount = _pendingPlayCount;
         _track.IsFavorite = _pendingFavorite;
     }
 
@@ -867,12 +874,21 @@ public partial class InfoMetadataView : Window
             return;
         }
 
+        if (edit == _shownEdit)
+        {
+            // Nothing for the file: leave it untouched.
+            ApplyPendingAppFieldsToSong();
+            MetadataSavedOnClose = true;
+            Close();
+            return;
+        }
+
         var snap = ReleasePlaybackForFile?.Invoke(path) ?? default;
 
         try
         {
             HostNotifyRefreshDone = false;
-            if (!TrackMetadataSaver.TrySave(path, edit, out var saveError))
+            if (!TrackMetadataSaver.TrySave(path, _shownEdit, edit, out var saveError))
             {
                 RestorePlaybackAfterFile?.Invoke(snap);
                 MessageDialog.Show(Owner, "Could not save metadata", saveError ?? "Unknown error.", MessageDialog.Buttons.Ok);

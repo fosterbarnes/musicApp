@@ -78,19 +78,23 @@ namespace musicApp
             AppPaths.EnsureAppDataDirectory();
         }
 
-        // Write to a temp file, then atomically swap it in. A crash mid-save can
-        // never corrupt the existing cache; the old file stays last-known-good.
-        private static async Task SaveJsonAtomicAsync<T>(
-            string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
+        // The gate keeps saves of one file in the order they were asked for. The data is written out off the UI
+        // thread: a big library takes long enough to stutter playback controls.
+        private static async Task SaveJsonAsync<T>(
+            string path, T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo, bool isSnapshot = false)
         {
-            var tempPath = path + ".tmp";
             var gate = FileGate(path);
             await gate.WaitAsync();
             try
             {
-                using (var stream = File.Create(tempPath))
-                    await JsonSerializer.SerializeAsync(stream, value, typeInfo);
-                File.Move(tempPath, path, overwrite: true);
+                if (isSnapshot)
+                {
+                    await Task.Run(() => SafeFile.Write(path, s => JsonSerializer.Serialize(s, value, typeInfo)));
+                    return;
+                }
+                // Holds live lists the UI can change meanwhile, so read them here and only write on the worker.
+                var json = JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
+                await Task.Run(() => SafeFile.Write(path, s => s.Write(json)));
             }
             finally
             {
@@ -98,26 +102,9 @@ namespace musicApp
             }
         }
 
-        // Loads take the same per-file gate as saves: a save's File.Move cannot replace a file a load still
-        // has open (it fails even with FileShare.Delete), and that failure was swallowed, losing the save.
-        // Per file, so the startup loads of different files still run in parallel.
-        private static async Task<T?> LoadJsonAsync<T>(
-            string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) where T : class
-        {
-            var gate = FileGate(path);
-            await gate.WaitAsync();
-            try
-            {
-                if (!File.Exists(path))
-                    return null;
-                using var stream = File.OpenRead(path);
-                return await JsonSerializer.DeserializeAsync(stream, typeInfo);
-            }
-            finally
-            {
-                gate.Release();
-            }
-        }
+        private static Task<T?> LoadJsonAsync<T>(
+            string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) where T : class =>
+            Task.Run(() => SafeFile.Read(path, s => JsonSerializer.Deserialize(s, typeInfo)));
 
         private static SemaphoreSlim FileGate(string path) =>
             FileGates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
@@ -142,12 +129,21 @@ namespace musicApp
         {
             try
             {
-                await SaveJsonAtomicAsync(LibraryCacheFilePath, cache, LibraryJsonContext.Default.LibraryCache);
+                await SaveJsonAsync(LibraryCacheFilePath, cache, LibraryJsonContext.Default.LibraryCache, isSnapshot: true);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error saving library cache: {ex.Message}");
             }
+        }
+
+        /// <summary>Saves both now, on this thread: Windows is shutting down and will not wait for a worker.</summary>
+        public void SavePlayHistoryNow(LibraryCache cache, RecentlyPlayedCache recentlyPlayed)
+        {
+            SafeFile.Write(RecentlyPlayedFilePath,
+                s => JsonSerializer.Serialize(s, recentlyPlayed, LibraryJsonContext.Default.RecentlyPlayedCache));
+            SafeFile.Write(LibraryCacheFilePath,
+                s => JsonSerializer.Serialize(s, cache, LibraryJsonContext.Default.LibraryCache));
         }
 
         #endregion
@@ -172,7 +168,7 @@ namespace musicApp
         {
             try
             {
-                await SaveJsonAtomicAsync(RecentlyPlayedFilePath, recentlyPlayed, LibraryJsonContext.Default.RecentlyPlayedCache);
+                await SaveJsonAsync(RecentlyPlayedFilePath, recentlyPlayed, LibraryJsonContext.Default.RecentlyPlayedCache);
             }
             catch (Exception ex)
             {
@@ -223,7 +219,7 @@ namespace musicApp
             try
             {
                 ApplyMusicFolderNormalization(folders);
-                await SaveJsonAtomicAsync(LibraryFoldersFilePath, folders, LibraryJsonContext.Default.LibraryFolders);
+                await SaveJsonAsync(LibraryFoldersFilePath, folders, LibraryJsonContext.Default.LibraryFolders);
             }
             catch (Exception ex)
             {
@@ -253,7 +249,7 @@ namespace musicApp
         {
             try
             {
-                await SaveJsonAtomicAsync(PlaylistsFilePath, playlists, LibraryJsonContext.Default.PlaylistsCache);
+                await SaveJsonAsync(PlaylistsFilePath, playlists, LibraryJsonContext.Default.PlaylistsCache);
             }
             catch (Exception ex)
             {
@@ -286,18 +282,18 @@ namespace musicApp
 
             var playlist = new Playlist(playlistName);
 
-            var availableTracks = allSongs?.ToList() ?? new List<Song>();
-            var m3uDir = Path.GetDirectoryName(m3uPath);
+            var tracksByPath = Playlist.IndexByPath(allSongs ?? []);
+            var m3uDir = Path.GetDirectoryName(Path.GetFullPath(m3uPath))!;
             foreach (var entry in Helpers.M3uPlaylistHelper.Parse(m3uPath))
             {
                 var path = entry.FilePath;
                 if (string.IsNullOrWhiteSpace(path))
                     continue;
 
-                if (!Path.IsPathRooted(path) && !string.IsNullOrWhiteSpace(m3uDir))
-                    path = Path.GetFullPath(Path.Combine(m3uDir, path));
+                // Also turns forward slashes into the backslashes the library uses.
+                path = Path.GetFullPath(path, m3uDir);
 
-                var match = availableTracks.FirstOrDefault(t => string.Equals(t.FilePath, path, StringComparison.OrdinalIgnoreCase));
+                tracksByPath.TryGetValue(path, out var match);
                 // Store the library's spelling of the path so later removes, which compare paths, find it.
                 playlist.TrackFilePaths.Add(match?.FilePath ?? path);
                 if (match != null)
@@ -320,26 +316,11 @@ namespace musicApp
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path must not be null or empty.", nameof(outputPath));
 
-            // Prefer the in-memory Tracks collection; fall back to TrackFilePaths if needed
-            var tracks = new List<Song>();
-            if (playlist.Tracks != null && playlist.Tracks.Count > 0)
-            {
-                tracks.AddRange(playlist.Tracks);
-            }
-            else if (playlist.TrackFilePaths != null && playlist.TrackFilePaths.Count > 0)
-            {
-                foreach (var path in playlist.TrackFilePaths)
-                {
-                    if (string.IsNullOrWhiteSpace(path))
-                        continue;
-
-                    tracks.Add(new Song
-                    {
-                        FilePath = path,
-                        Title = Path.GetFileNameWithoutExtension(path)
-                    });
-                }
-            }
+            // Every saved path, so songs on an unplugged drive are exported too.
+            var tracksByPath = Playlist.IndexByPath(playlist.Tracks);
+            var tracks = playlist.TrackFilePaths.Select(path => tracksByPath.TryGetValue(path, out var track)
+                ? track
+                : new Song { FilePath = path, Title = Path.GetFileNameWithoutExtension(path) });
 
             Helpers.M3uPlaylistHelper.Write(outputPath, tracks);
         }
@@ -369,40 +350,6 @@ namespace musicApp
                 if (toRemove != null)
                     playlistsCollection.Remove(toRemove);
             }
-        }
-
-        /// <summary>
-        /// Renames an existing playlist in-memory. Caller is responsible for persisting via SavePlaylistsFromCollectionAsync.
-        /// </summary>
-        public void RenamePlaylist(Playlist playlist, string newName)
-        {
-            if (playlist == null || string.IsNullOrWhiteSpace(newName))
-                return;
-
-            playlist.Name = newName;
-            playlist.LastModified = DateTime.Now;
-        }
-
-        /// <summary>
-        /// Adds a track to the given playlist (in-memory). Caller is responsible for persisting via SavePlaylistsFromCollectionAsync.
-        /// </summary>
-        public void AddTrackToPlaylist(Playlist playlist, Song track)
-        {
-            if (playlist == null || track == null)
-                return;
-
-            playlist.AddTrack(track);
-        }
-
-        /// <summary>
-        /// Removes a track from the given playlist (in-memory). Caller is responsible for persisting via SavePlaylistsFromCollectionAsync.
-        /// </summary>
-        public void RemoveTrackFromPlaylist(Playlist playlist, Song track)
-        {
-            if (playlist == null || track == null)
-                return;
-
-            playlist.RemoveTrack(track);
         }
 
         #endregion
@@ -450,58 +397,12 @@ namespace musicApp
             UpdateLibraryFoldersAsync(folders =>
             {
                 var match = folders.MusicFolders.FirstOrDefault(f => LibraryPathHelper.PathsEqual(f, folderPath));
-                return match != null && folders.MusicFolders.Remove(match);
+                return match != null && folders.MusicFolders.Remove(match); // saving also drops its scan time
             });
 
         #endregion
 
         #region Utility Methods
-
-        public Task<bool> HasNewFilesInFolderAsync(string folderPath) =>
-            HasNewFilesInFolderAsync(folderPath, null);
-
-        public async Task<bool> HasNewFilesInFolderAsync(string folderPath, LibraryFolders? preloaded)
-        {
-            try
-            {
-                var normalized = LibraryPathHelper.TryNormalizePath(folderPath);
-                if (normalized == null) return true;
-
-                var folders = preloaded ?? await LoadLibraryFoldersAsync();
-                DateTime? lastScanned = null;
-                foreach (var kv in folders.FolderLastScanned)
-                {
-                    if (LibraryPathHelper.PathsEqual(kv.Key, normalized))
-                    {
-                        lastScanned = kv.Value;
-                        break;
-                    }
-                }
-                if (lastScanned == null) return true;
-
-                return await Task.Run(() =>
-                {
-                    var dirInfo = new DirectoryInfo(normalized);
-                    if (!dirInfo.Exists) return true;
-
-                    // fast check: root folder mtime updated on file add/delete
-                    if (dirInfo.LastWriteTime > lastScanned.Value)
-                        return true;
-
-                    foreach (var file in dirInfo.EnumerateFiles("*.*", SearchOption.AllDirectories))
-                    {
-                        if (!LibraryPathHelper.IsSupportedAudioFile(file.Name)) continue;
-                        if (file.LastWriteTime > lastScanned.Value) return true;
-                    }
-                    return false;
-                });
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error checking for new files: {ex.Message}");
-                return true;
-            }
-        }
 
         public async Task UpdateFolderScanTimeAsync(string folderPath)
         {
@@ -518,22 +419,6 @@ namespace musicApp
             catch (Exception ex)
             {
                 Console.WriteLine($"Error updating folder scan time: {ex.Message}");
-            }
-        }
-
-        public async Task RemoveFolderFromCacheAsync(string folderPath)
-        {
-            try
-            {
-                var folders = await LoadLibraryFoldersAsync();
-                var key = folders.FolderLastScanned.Keys.FirstOrDefault(k => LibraryPathHelper.PathsEqual(k, folderPath));
-                if (key != null)
-                    folders.FolderLastScanned.Remove(key);
-                await SaveLibraryFoldersAsync(folders);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error removing folder from cache: {ex.Message}");
             }
         }
 

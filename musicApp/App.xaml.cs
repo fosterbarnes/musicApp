@@ -50,5 +50,12 @@ namespace musicApp
             SmoothScroll.Register();
             base.OnStartup(e);
         }
+
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            base.OnSessionEnding(e);
+            if (!e.Cancel)
+                (MainWindow as MainWindow)?.SaveForSessionEnd();
+        }
     }
 }

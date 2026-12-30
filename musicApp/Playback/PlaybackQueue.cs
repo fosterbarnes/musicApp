@@ -31,7 +31,8 @@ public sealed class PlaybackQueue
     public PlaybackQueue(Random? random = null) => _random = random ?? new Random();
 
     public bool IsShuffled { get; private set; }
-    public bool CanUndo => _undo is { Order.Count: > 0 };
+    /// <summary>With a current track only upcoming ones are restored, so a queue that played to its end has none.</summary>
+    public bool CanUndo => _undo != null && _undo.Order.Count > (Current != null ? _undo.Index + 1 : 0);
     public bool HasItems => _order.Count > 0;
     public bool CanRewind => _index > 0 && _index < _order.Count;
     public Song? Current => _index >= 0 && _index < _order.Count ? _order[_index].Song : null;
@@ -248,7 +249,7 @@ public sealed class PlaybackQueue
     /// <summary>Keeps the current track and restores what was upcoming. Idle restores the queue.</summary>
     public bool TryUndo()
     {
-        if (_undo is not { Order.Count: > 0 } snapshot)
+        if (!CanUndo || _undo is not { } snapshot)
             return false;
 
         _undo = null;

@@ -11,15 +11,20 @@ public static class AlbumArtThumbnailHelper
 {
     /// <summary>Default thumbnail size in pixels (for 40px display at 2x DPI).</summary>
     public const int DefaultThumbnailSize = 80;
-    private const int FullSizeCacheMaxEntries = 96;
+    // Decoded pixels, not files: one 4500 px cover is 81 MB in memory, and an entry count let them add up to gigabytes.
+    private const long FullSizeCacheMaxBytes = 96L * 1024 * 1024;
+    /// <summary>Larger than any place that shows full-size art, even on a 4K screen.</summary>
+    private const int FullSizeMaxPixelWidth = 2160;
     private static readonly ConcurrentDictionary<string, BitmapImage?> _fullSizeCache = new();
 
     public static void ClearFullSizeCache() => _fullSizeCache.Clear();
 
-    private static void TrimFullSizeCacheIfNeeded()
+    private static void TrimFullSizeCacheIfNeeded(string newest)
     {
-        if (_fullSizeCache.Count <= FullSizeCacheMaxEntries) return;
-        _fullSizeCache.Clear();
+        if (_fullSizeCache.Values.Sum(b => b == null ? 0 : (long)b.PixelWidth * b.PixelHeight * 4) <= FullSizeCacheMaxBytes)
+            return;
+        foreach (var key in _fullSizeCache.Keys.Where(k => k != newest))
+            _fullSizeCache.TryRemove(key, out _);
     }
 
     /// <summary>
@@ -84,7 +89,7 @@ public static class AlbumArtThumbnailHelper
             {
                 var albumArtFile = AlbumArtSourceResolver.TryFindDirectoryCoverPath(track.FilePath);
                 if (albumArtFile != null)
-                    result = LoadBitmapImageFromFile(albumArtFile);
+                    result = LoadBitmapImageFromBytes(File.ReadAllBytes(albumArtFile));
             }
 
             if (result == null)
@@ -100,7 +105,7 @@ public static class AlbumArtThumbnailHelper
         }
 
         _fullSizeCache[key] = result;
-        TrimFullSizeCacheIfNeeded();
+        TrimFullSizeCacheIfNeeded(key);
         return result;
     }
 
@@ -113,42 +118,25 @@ public static class AlbumArtThumbnailHelper
 
     private static BitmapImage? LoadBitmapImageFromBytes(byte[] imageData)
     {
-        if (imageData == null || imageData.Length == 0)
+        if (imageData.Length == 0)
             return null;
 
         try
         {
-            var bitmap = new BitmapImage();
-            using (var stream = new MemoryStream(imageData, 0, imageData.Length, writable: false, publiclyVisible: true))
-            {
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.StreamSource = stream;
-                bitmap.EndInit();
-            }
-            if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
-                return null;
-            bitmap.Freeze();
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+            using var stream = new MemoryStream(imageData, writable: false);
+            // Reads the header only.
+            int width = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).PixelWidth;
+            stream.Position = 0;
 
-    private static BitmapImage? LoadBitmapImageFromFile(string filePath)
-    {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-            return null;
-
-        try
-        {
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
+            if (width > FullSizeMaxPixelWidth)
+                bitmap.DecodePixelWidth = FullSizeMaxPixelWidth;
+            bitmap.StreamSource = stream;
             bitmap.EndInit();
+            if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
+                return null;
             bitmap.Freeze();
             return bitmap;
         }

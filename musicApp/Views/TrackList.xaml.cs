@@ -811,6 +811,9 @@ namespace musicApp.Views
         private void LstTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!SingleClickPlays) return;
+            // Next and Previous select the new song here, and right-click and the arrow keys select too. Playing on
+            // those replaced the queue with this list.
+            if (Mouse.LeftButton != MouseButtonState.Pressed || !lstTracks.IsMouseOver) return;
             if (lstTracks.SelectedItems.Count != 1) return;
             var mods = Keyboard.Modifiers;
             if ((mods & ModifierKeys.Control) != 0 || (mods & ModifierKeys.Shift) != 0)

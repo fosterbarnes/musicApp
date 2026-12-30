@@ -20,6 +20,8 @@
     <Compile Include="..\musicApp\Models\Song.cs" Link="Linked\Song.cs" />
     <Compile Include="..\musicApp\MetadataAudioSession.cs" Link="Linked\MetadataAudioSession.cs" />
     <Compile Include="..\musicApp\Helpers\SongIdentity.cs" Link="Linked\SongIdentity.cs" />
+    <Compile Include="..\musicApp\Helpers\SafeFile.cs" Link="Linked\SafeFile.cs" />
+    <Compile Include="..\musicApp\Models\Playlist.cs" Link="Linked\Playlist.cs" />
     <Compile Include="..\musicApp\Helpers\AudioOutput.cs" Link="Linked\AudioOutput.cs" />
     <Compile Include="..\musicApp\Helpers\ITunesMediaPathBuilder.cs" Link="Linked\ITunesMediaPathBuilder.cs" />
     <Compile Include="..\musicApp\Helpers\PlaybackOrder.cs" Link="Linked\PlaybackOrder.cs" />

@@ -6,6 +6,9 @@ namespace musicApp.Playback;
 /// <summary>The playback API for the UI: applies repeat, shuffle, and play-count rules.</summary>
 public sealed class Player : IDisposable
 {
+    /// <summary>More unplayable songs than this in a row means the drive is gone, not a few bad files.</summary>
+    private const int MaxSkips = 10;
+
     private readonly AudioEngine _engine;
     private readonly double _previousEdgeSeconds;
     private RepeatMode _repeat = RepeatMode.Off;
@@ -18,7 +21,12 @@ public sealed class Player : IDisposable
         Queue = new PlaybackQueue(random);
         _engine.TrackStarted += OnTrackStarted;
         _engine.PlaybackEnded += OnPlaybackEnded;
-        _engine.Failed += Fail;
+        _engine.OutputLost += () => PlaybackStateChanged?.Invoke(false);
+        _engine.OutputRestored += () =>
+        {
+            ArmNext();
+            PlaybackStateChanged?.Invoke(IsPlaying);
+        };
     }
 
     public PlaybackQueue Queue { get; }
@@ -34,6 +42,8 @@ public sealed class Player : IDisposable
     public event Action<bool>? PlaybackStateChanged;
     public event Action? QueueChanged;
     public event Action<Exception>? Failed;
+    /// <summary>The queue moved past a song whose file is missing or cannot be played.</summary>
+    public event Action<Song>? TrackSkipped;
 
     public RepeatMode Repeat
     {
@@ -57,7 +67,8 @@ public sealed class Player : IDisposable
         bool placed = context != null ? Queue.Start(context, track) : Queue.JumpTo(track);
         if (!placed)
             Queue.Start(new[] { track }, track);
-        LoadCurrent(autoPlay: true, isNewEntry: true);
+        // Picked by hand: say what is wrong with this file rather than playing another.
+        LoadCurrent(autoPlay: true, isNewEntry: true, skipUnplayable: false);
     }
 
     /// <summary>Turns shuffle on and plays the tracks as a new queue, starting with the given one.</summary>
@@ -82,7 +93,20 @@ public sealed class Player : IDisposable
         }
         else
         {
-            _engine.Play();
+            try
+            {
+                _engine.Play();
+            }
+            catch (UnplayableTrackException)
+            {
+                LoadCurrent(autoPlay: true, isNewEntry: false);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Failed?.Invoke(ex); // no output device; the song keeps its place
+                return;
+            }
             CountPlay();
         }
         PlaybackStateChanged?.Invoke(IsPlaying);
@@ -101,7 +125,7 @@ public sealed class Player : IDisposable
     {
         bool wasPlaying = IsPlaying;
         if (Position.TotalSeconds <= _previousEdgeSeconds && Queue.Rewind() != null)
-            LoadCurrent(wasPlaying, isNewEntry: true);
+            LoadCurrent(wasPlaying, isNewEntry: true, backwards: true);
         else if (Queue.Current != null)
             LoadCurrent(wasPlaying, isNewEntry: false);
     }
@@ -254,21 +278,49 @@ public sealed class Player : IDisposable
 
     public void Dispose() => _engine.Dispose();
 
-    private void LoadCurrent(bool autoPlay, bool isNewEntry)
+    private void LoadCurrent(bool autoPlay, bool isNewEntry, bool skipUnplayable = true, bool backwards = false)
     {
-        if (Queue.Current is not { } track)
-            return;
-
-        if (isNewEntry)
-            _playCounted = false;
-        try
+        int skipped = 0;
+        Song track;
+        while (true)
         {
-            _engine.Load(track, autoPlay);
-        }
-        catch (Exception ex)
-        {
-            Fail(ex);
-            return;
+            if (Queue.Current is not { } candidate)
+                return;
+            track = candidate;
+            if (isNewEntry)
+                _playCounted = false;
+            try
+            {
+                _engine.Load(track, autoPlay);
+                break;
+            }
+            catch (UnplayableTrackException ex) when (skipUnplayable)
+            {
+                if (++skipped > MaxSkips)
+                {
+                    // Back to the first of them, so Play continues from there once the drive is back.
+                    for (int i = 1; i < skipped; i++)
+                        Queue.Rewind();
+                    Fail(new InvalidOperationException(
+                        $"{MaxSkips} songs in a row could not be opened. Check that the drive they are on is connected.\n\n{ex.Message}", ex));
+                    return;
+                }
+                TrackSkipped?.Invoke(track);
+                isNewEntry = true;
+                if (backwards && Queue.Rewind() != null)
+                    continue;
+                backwards = false;
+                if (Queue.Advance(_repeat) == null)
+                {
+                    Stop(clearQueue: true);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+                return;
+            }
         }
 
         if (autoPlay)

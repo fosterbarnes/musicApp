@@ -187,6 +187,22 @@ public class PlaybackQueueTests
     }
 
     [Fact]
+    public void UndoAfterAQueueThatPlayedOutDoesNotWipeTheNewOne()
+    {
+        var songs = Songs("abcd");
+        var q = new PlaybackQueue();
+        q.Start(songs.Take(2).ToList(), songs[1]);
+        Assert.Null(q.Advance(RepeatMode.Off));
+        q.Clear(offerUndo: true);
+        Assert.True(q.CanUndo);
+
+        q.Start(songs, songs[2]);
+        Assert.False(q.CanUndo);
+        Assert.False(q.TryUndo());
+        Assert.Equal("cd", Titles(q));
+    }
+
+    [Fact]
     public void StartingAfterAClearedQueueKeepsItsUndo()
     {
         var songs = Songs("abcd");

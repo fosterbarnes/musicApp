@@ -157,7 +157,7 @@ namespace musicApp
 
                 if (_libraryPipelinePhase == null)
                     _libraryPipelinePhase = ownedPhase =
-                        statusProgress.Begin(100, ("adding songs", 0.7), ("album artwork", 0.3));
+                        statusProgress.Begin(100, ("adding songs", 1.0));
                 var phase = _libraryPipelinePhase;
 
                 var run = await Task.Run(
@@ -168,7 +168,7 @@ namespace musicApp
                 // Another library flow may already have registered a moved file (reconcile, rescan).
                 var added = run.Added.Where(s => TryRegisterLibraryPath(s.FilePath)).ToList();
                 if (added.Count > 0)
-                    await CommitLibraryChangesAsync(added, Array.Empty<Song>(), runArtPass: true);
+                    await CommitLibraryChangesAsync(added, Array.Empty<Song>(), buildThumbnails: true);
 
                 await Task.Run(() => DeleteEmptySubfolders(dropFolder));
 

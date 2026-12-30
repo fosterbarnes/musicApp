@@ -56,7 +56,16 @@ public sealed class AudioDeck : IDisposable
 
     public int Read(float[] buffer, int offset, int count)
     {
-        int read = _chain.Read(buffer, offset, count);
+        int read;
+        try
+        {
+            read = _chain.Read(buffer, offset, count);
+        }
+        catch (Exception)
+        {
+            // Damaged partway, or its drive was unplugged. Ends this song instead of the whole output.
+            read = 0;
+        }
         Volatile.Write(ref _renderedFrames, _renderedFrames + read / 2);
         return read;
     }

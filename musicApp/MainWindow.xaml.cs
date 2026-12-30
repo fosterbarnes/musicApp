@@ -45,14 +45,11 @@ namespace musicApp
         // DATA COLLECTIONS
         // ===========================================
         private BulkObservableCollection<Song> allTracks = new BulkObservableCollection<Song>();
-        private BulkObservableCollection<Song> filteredTracks = new BulkObservableCollection<Song>();
-        private ObservableCollection<Song> shuffledTracks = new ObservableCollection<Song>();
         private ObservableCollection<Playlist> playlists = new ObservableCollection<Playlist>();
         private ObservableCollection<Song> recentlyPlayed = new ObservableCollection<Song>();
 
         private readonly object _libraryPathRegistryLock = new();
         private readonly HashSet<string> _registeredLibraryNormalizedPaths = new(StringComparer.OrdinalIgnoreCase);
-        private readonly SemaphoreSlim _libraryCacheUpdateGate = new(1, 1);
         private readonly object _thumbnailBackfillLock = new();
         private Task? _thumbnailBackfillTask;
 
@@ -77,6 +74,7 @@ namespace musicApp
         private double _pendingVolume0To100 = 100;
         private bool _syncingVolume;
 
+        private bool _shutdownStarted;
         private bool _shutdownCloseFinalized;
         private bool _pendingLaunchSettings;
         private bool _pendingLaunchInfo;
@@ -117,8 +115,7 @@ namespace musicApp
 
         // Single owner of the status bar progress UI; see StatusProgressCoordinator.
         private StatusProgressCoordinator statusProgress = null!;
-        // Active library-update pipeline phase (scan + artwork); reported into by
-        // LoadMusicFromFolderAsync and MaybeRunPostScanSystemArtworkCacheAsync.
+        // Active library-update pipeline phase; LoadMusicFromFolderAsync reports into it.
         private StatusProgressCoordinator.Phase? _libraryPipelinePhase;
 
         // ===========================================
@@ -127,6 +124,7 @@ namespace musicApp
         public MainWindow()
         {
             InitializeComponent();
+            _player = new Playback.Player(_audioEngine, UILayoutConstants.PreviousTrackEdgeThresholdSeconds);
             InitializePlayer();
 
             statusProgress = new StatusProgressCoordinator(
@@ -404,6 +402,7 @@ namespace musicApp
                 OnPropertyChanged(nameof(HasPinnedPlaylists));
 
                 RestoreRecentlyPlayed(recentlyPlayedCache);
+                _recentlyPlayedLoaded = true;
 
                 UpdateUI();
 
@@ -476,12 +475,18 @@ namespace musicApp
 
             libraryCache ??= await libraryManager.LoadLibraryCacheAsync();
 
-            var existingFolders = musicFolders.Where(Directory.Exists).ToList();
+            // Until its folder is found, a song counts as offline, so a save in the meantime keeps it.
+            _offlineTracks.AddRange(libraryCache.Tracks);
+            // Off the UI thread and all at once: an offline network share takes up to half a minute to answer.
+            var checks = musicFolders.Select(f => (Path: f, Exists: Task.Run(() => Directory.Exists(f)))).ToList();
+            await Task.WhenAny(Task.WhenAll(checks.Select(c => c.Exists)), Task.Delay(FolderCheckTimeout));
+            var lateFolders = checks.Where(c => !c.Exists.IsCompleted).ToList();
+            var existingFolders = checks.Except(lateFolders).Where(c => c.Exists.Result).Select(c => c.Path).ToList();
             foreach (var folderPath in existingFolders)
                 await LoadMusicFromCacheAsync(folderPath, libraryCache);
+            _offlineTracks.RemoveAll(t => !musicFolders.Any(f => LibraryPathHelper.IsFileUnderMusicFolder(t.FilePath, f)));
 
-            // Save the one-time Date Added repair so it does not run again. Not while a folder is missing (unplugged
-            // drive): the save only holds loaded tracks and would drop that folder's songs before they are repaired.
+            // Save the one-time Date Added repair so it does not run again.
             if (!libraryCache.DateAddedFromFiles && allTracks.Count > 0 && existingFolders.Count == musicFolders.Count)
                 await UpdateLibraryCacheAsync();
 
@@ -497,6 +502,11 @@ namespace musicApp
                 await ReconcileLibraryFoldersWithDiskAsync(existingFolders, libraryCache);
                 if (_shot == null)
                     ApplyAutoAddPreferences();
+                foreach (var (folderPath, exists) in lateFolders)
+                {
+                    if (await exists)
+                        await ConnectLateFolderAsync(folderPath, libraryCache);
+                }
             }, DispatcherPriority.ApplicationIdle).Task.Unwrap();
         }
 
@@ -569,18 +579,16 @@ namespace musicApp
                 if (nothingChanged)
                     return;
 
-                var needsArtPass = newFiles.Count > 0 || changedTracks.Count > 0;
+                var needsTagReads = newFiles.Count > 0 || changedTracks.Count > 0;
                 // An auto-add retry can own the phase already; report into it instead of replacing it.
                 var ownedPhase = _libraryPipelinePhase == null
-                    ? _libraryPipelinePhase = needsArtPass
-                        ? statusProgress.Begin(100, ("updating library", 0.7), ("album artwork", 0.3))
-                        : statusProgress.Begin(100, ("updating library", 1.0))
+                    ? _libraryPipelinePhase = statusProgress.Begin(100, ("updating library", 1.0))
                     : null;
 
                 try
                 {
                     var loadedNew = new List<Song>();
-                    if (needsArtPass)
+                    if (needsTagReads)
                     {
                         var reconcileTotal = newFiles.Count + changedTracks.Count;
                         var reconcileDone = 0;
@@ -623,7 +631,7 @@ namespace musicApp
                         });
                     }
 
-                    await CommitLibraryChangesAsync(loadedNew, removedTracks, needsArtPass);
+                    await CommitLibraryChangesAsync(loadedNew, removedTracks, needsTagReads);
                 }
                 finally
                 {
@@ -640,19 +648,16 @@ namespace musicApp
 
         /// <summary>
         /// Shared tail of reconcile and auto-add: apply adds/removes on the UI thread, re-sort, save
-        /// library.json, refresh views, then fetch artwork for new or changed files.
+        /// library.json, refresh views, then build thumbnails for new or changed files.
         /// </summary>
         private async Task CommitLibraryChangesAsync(
-            IReadOnlyCollection<Song> added, IReadOnlyCollection<Song> removed, bool runArtPass)
+            IReadOnlyCollection<Song> added, IReadOnlyCollection<Song> removed, bool buildThumbnails)
         {
             await Dispatcher.InvokeAsync(() =>
             {
                 RemoveTracksFromCollections(removed);
-                foreach (var track in added)
-                {
-                    allTracks.Add(track);
-                    filteredTracks.Add(track);
-                }
+                allTracks.AddRange(added);
+                ReconnectPlaylists();
             });
 
             await SortLibraryTracksByPathForScanAsync();
@@ -664,8 +669,8 @@ namespace musicApp
                 UpdateStatusBar();
             });
 
-            if (runArtPass)
-                await MaybeRunPostScanSystemArtworkCacheAsync();
+            if (buildThumbnails)
+                StartThumbnailCacheBackfillIfNeeded();
         }
 
         private static Dictionary<string, Song> BuildPriorLibraryTrackMap(LibraryManager.LibraryCache? libraryCache)
@@ -746,8 +751,8 @@ namespace musicApp
                     return valid;
                 });
 
+                _offlineTracks.RemoveAll(cachedTracks.ToHashSet().Contains);
                 allTracks.AddRange(validTracks);
-                filteredTracks.AddRange(validTracks);
 
                 RefreshVisibleViews();
 
@@ -766,9 +771,10 @@ namespace musicApp
         {
             if (playlistsCache.Playlists != null)
             {
+                var tracksByPath = Playlist.IndexByPath(allTracks);
                 foreach (var playlist in playlistsCache.Playlists)
                 {
-                    playlist.ReconstructTracks(allTracks);
+                    playlist.ReconstructTracks(tracksByPath);
                     playlists.Add(playlist);
                 }
             }
@@ -852,7 +858,7 @@ namespace musicApp
             {
                 Filter = "M3U Playlists|*.m3u;*.m3u8|All Files|*.*",
                 Title = "Export Playlist",
-                FileName = $"{e.Name}.m3u"
+                FileName = string.Join("_", e.Name.Split(System.IO.Path.GetInvalidFileNameChars())) + ".m3u"
             };
 
             var result = dialog.ShowDialog(this);
@@ -877,14 +883,14 @@ namespace musicApp
         {
             if (recentlyPlayedCache.RecentlyPlayed != null)
             {
-                foreach (var item in recentlyPlayedCache.RecentlyPlayed.OrderByDescending(x => x.LastPlayed).Take(20))
+                var tracksByPath = Playlist.IndexByPath(allTracks);
+                var offline = Playlist.IndexByPath(_offlineTracks);
+                foreach (var item in recentlyPlayedCache.RecentlyPlayed.OrderByDescending(x => x.LastPlayed).Take(RecentlyPlayedMax))
                 {
-                    var track = allTracks.FirstOrDefault(t =>
-                        string.Equals(t.FilePath, item.FilePath, StringComparison.OrdinalIgnoreCase));
-                    if (track != null)
-                    {
+                    if (tracksByPath.TryGetValue(item.FilePath, out var track))
                         recentlyPlayed.Add(track);
-                    }
+                    else if (offline.ContainsKey(item.FilePath))
+                        _offlineRecentlyPlayed.Add(item);
                 }
             }
         }
@@ -982,9 +988,9 @@ namespace musicApp
         {
             try
             {
-                if (!string.IsNullOrEmpty(_queueUndoStatusMessage) && statusBarText != null)
+                if ((_statusNotice ?? _queueUndoStatusMessage) is { } message && statusBarText != null)
                 {
-                    statusBarText.Text = _queueUndoStatusMessage;
+                    statusBarText.Text = message;
                     return;
                 }
 
@@ -1094,7 +1100,6 @@ namespace musicApp
             }
 
             allTracks.ReplaceAll(ordered);
-            filteredTracks.ReplaceAll(ordered);
         }
 
         /// <summary>
@@ -1377,32 +1382,16 @@ namespace musicApp
             }
         }
 
-        private void UnregisterLibraryPathIfLastCopy(Song track)
-        {
-            var n = LibraryPathHelper.TryNormalizePath(track.FilePath);
-            if (n == null) return;
-            lock (_libraryPathRegistryLock)
-            {
-                foreach (var t in allTracks)
-                {
-                    if (ReferenceEquals(t, track)) continue;
-                    if (LibraryPathHelper.PathsEqual(t.FilePath, track.FilePath)) return;
-                }
-                _registeredLibraryNormalizedPaths.Remove(n);
-            }
-        }
-
         private void RemoveTracksFromCollections(IReadOnlyCollection<Song> tracks)
         {
             if (tracks.Count == 0)
                 return;
 
             _player.RemoveTracks(tracks.Select(t => t.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            allTracks.RemoveRange(tracks);
             foreach (var track in tracks)
             {
-                UnregisterLibraryPathIfLastCopy(track);
-                allTracks.Remove(track);
-                filteredTracks.Remove(track);
+                ReleaseRegisteredLibraryPath(track.FilePath);
                 recentlyPlayed.Remove(track);
             }
         }
@@ -1598,7 +1587,6 @@ namespace musicApp
             {
                 requestSource = songsView;
                 track = songsView?.SelectedTrack
-                    ?? filteredTracks.FirstOrDefault()
                     ?? allTracks.FirstOrDefault();
                 return track != null;
             }
@@ -1981,16 +1969,8 @@ namespace musicApp
                     playlist.RemoveTrack(t);
             }
 
-            var libraryCache = await libraryManager.LoadLibraryCacheAsync();
-            libraryCache.Tracks = allTracks.ToList();
-            await libraryManager.SaveLibraryCacheAsync(libraryCache);
-
-            var recentlyPlayedCache = new LibraryManager.RecentlyPlayedCache
-            {
-                RecentlyPlayed = recentlyPlayed.Select(s => new LibraryManager.RecentlyPlayedItem { FilePath = s.FilePath, LastPlayed = s.LastPlayed }).ToList()
-            };
-            await libraryManager.SaveRecentlyPlayedAsync(recentlyPlayedCache);
-
+            await UpdateLibraryCacheAsync();
+            await libraryManager.SaveRecentlyPlayedAsync(SnapshotRecentlyPlayed());
             await libraryManager.SavePlaylistsFromCollectionAsync(playlists);
 
             UpdateUI();
@@ -2005,7 +1985,6 @@ namespace musicApp
         private async Task LoadMusicFromFolderAsync(
             string folderPath,
             bool saveToSettings = false,
-            bool runPostScanSystemArtworkIfEnabled = false,
             IReadOnlyDictionary<string, Song>? priorLibraryByPath = null,
             bool reloadExistingTracks = false)
         {
@@ -2016,7 +1995,7 @@ namespace musicApp
                 if (priorMap == null || priorMap.Count == 0)
                 {
                     var built = new Dictionary<string, Song>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var t in allTracks)
+                    foreach (var t in allTracks.Concat(_offlineTracks))
                     {
                         var n = LibraryPathHelper.TryNormalizePath(t?.FilePath);
                         if (n == null)
@@ -2033,13 +2012,16 @@ namespace musicApp
                         .ToList();
                 });
 
+                // Before the scan: closing the app during a long first scan must not forget the folder. The next
+                // start then picks up the songs that were not scanned yet.
+                if (saveToSettings)
+                    await libraryManager.AddMusicFolderAsync(folderPath);
+
                 // Own the pipeline phase unless an outer flow (rescan/reconcile) already does.
                 ownsPipeline = _libraryPipelinePhase == null && musicFiles.Count > 0;
                 if (ownsPipeline)
                 {
-                    _libraryPipelinePhase = runPostScanSystemArtworkIfEnabled
-                        ? statusProgress.Begin(100, ("scanning files", 0.7), ("album artwork", 0.3))
-                        : statusProgress.Begin(100, ("scanning files", 1.0));
+                    _libraryPipelinePhase = statusProgress.Begin(100, ("scanning files", 1.0));
                 }
 
                 int processedCount = 0;
@@ -2066,11 +2048,7 @@ namespace musicApp
 
                     if (toAdd != null)
                     {
-                        foreach (var t in toAdd)
-                        {
-                            allTracks.Add(t);
-                            filteredTracks.Add(t);
-                        }
+                        allTracks.AddRange(toAdd);
                     }
 
                     var done = Volatile.Read(ref processedCount);
@@ -2119,7 +2097,7 @@ namespace musicApp
                                 var hasPrior = key != null && priorMap.TryGetValue(key, out prior);
                                 if (reloadExistingTracks && hasPrior && prior != null)
                                 {
-                                    TrackMetadataLoader.ReloadTagFieldsFromFile(prior);
+                                    TrackMetadataLoader.ReloadTagFieldsFromFile(prior, rebuildThumbnail: false);
                                     track = null;
                                 }
                                 else if (TryRegisterLibraryPath(file))
@@ -2158,10 +2136,8 @@ namespace musicApp
 
                 await SortLibraryTracksByPathForScanAsync();
 
-                if (saveToSettings)
-                {
-                    await libraryManager.AddMusicFolderAsync(folderPath);
-                }
+                ReconnectOfflineTracks();
+                ReconnectPlaylists();
 
                 await UpdateLibraryCacheAsync();
 
@@ -2175,12 +2151,10 @@ namespace musicApp
                 await Dispatcher.InvokeAsync(() =>
                 {
                     UpdateUI();
-                    if (musicFiles.Count > 0 && !runPostScanSystemArtworkIfEnabled)
+                    // A rescan covers all folders and starts one backfill at its end.
+                    if (ownsPipeline)
                         StartThumbnailCacheBackfillIfNeeded();
                 });
-
-                if (runPostScanSystemArtworkIfEnabled)
-                    await MaybeRunPostScanSystemArtworkCacheAsync().ConfigureAwait(true);
 
                 if (ownsPipeline)
                 {
@@ -2200,25 +2174,6 @@ namespace musicApp
             }
         }
 
-        private async Task UpdateLibraryCacheAsync()
-        {
-            await _libraryCacheUpdateGate.WaitAsync();
-            try
-            {
-                var libraryCache = new LibraryManager.LibraryCache { DateAddedFromFiles = true };
-                libraryCache.Tracks = allTracks.ToList();
-                await libraryManager.SaveLibraryCacheAsync(libraryCache);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error updating library cache: {ex.Message}");
-            }
-            finally
-            {
-                _libraryCacheUpdateGate.Release();
-            }
-        }
-
         #endregion
 
         protected override void OnClosing(CancelEventArgs e)
@@ -2235,69 +2190,32 @@ namespace musicApp
             }
 
             e.Cancel = true;
+            if (_shutdownStarted)
+                return;
+            _shutdownStarted = true;
             _ = FinishShutdownAsync();
         }
 
         private async Task FinishShutdownAsync()
         {
-            ShutdownAutoAdd();
             try
             {
-                try
-                {
-                    var lastView = GetCurrentMainViewKey();
-                    var shuffle = titleBarPlayer.IsShuffleEnabled;
-                    var repeat = titleBarPlayer.RepeatMode;
-                    // Muted shows volume 0; keep the saved volume so a restart does not come back silent.
-                    double? volume = titleBarPlayer.IsMuted ? null : titleBarPlayer.Volume;
-                    var bounds = CaptureWindowBounds();
-                    CaptureMiniPlayerWindowState(_miniPlayerWindow, isOpen: _miniPlayerWindow != null);
-                    var miniPlayer = appSettings.MiniPlayerWindow;
-                    CaptureVisualizerWindowState(_visualizerWindow);
-                    CaptureVisualizerWindowState(_fractalVisualizerWindow);
-                    CaptureVisualizerWindowState(_juliaVisualizerWindow);
-                    var visualizer = appSettings.VisualizerWindow;
-                    var fractalVisualizer = appSettings.FractalVisualizerWindow;
-                    var juliaVisualizer = appSettings.JuliaVisualizerWindow;
-                    appSettings.LastActiveView = lastView;
-
-                    await settingsManager.UpdateSettingsAsync(s =>
-                    {
-                        s.LastActiveView = lastView;
-                        s.Player.IsShuffleEnabled = shuffle;
-                        s.Player.RepeatMode = repeat;
-                        if (volume.HasValue)
-                            s.Player.TitleBarVolume0To100 = volume;
-                        CopyWindowBounds(bounds, s.WindowState);
-                        s.MiniPlayerWindow = miniPlayer;
-                        s.VisualizerWindow = visualizer;
-                        s.FractalVisualizerWindow = fractalVisualizer;
-                        s.JuliaVisualizerWindow = juliaVisualizer;
-                    }).ConfigureAwait(true);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"Error saving settings on close: {ex.Message}");
-                }
-
-                try
-                {
-                    _player.Dispose();
-                }
-                finally
-                {
-                    _shutdownCloseFinalized = true;
-                    try { await Dispatcher.InvokeAsync(() => Close()); }
-                    catch { /* ignore */ }
-                }
+                ShutdownAutoAdd();
+                await settingsManager.UpdateSettingsAsync(CaptureClosingState());
+                _defaultDeviceWatcher?.Dispose();
+                _player.Dispose();
+                if (_playCountsUnsaved)
+                    await UpdateLibraryCacheAsync();
+                if (_recentlyPlayedLoaded)
+                    await libraryManager.SaveRecentlyPlayedAsync(SnapshotRecentlyPlayed());
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"FinishShutdownAsync: {ex.Message}");
-                _shutdownCloseFinalized = true;
-                try { await Dispatcher.InvokeAsync(() => Close()); }
-                catch { /* ignore */ }
+                Debug.WriteLine($"Error saving on close: {ex.Message}");
             }
+
+            _shutdownCloseFinalized = true;
+            await Dispatcher.InvokeAsync(Close);
         }
     }
 }

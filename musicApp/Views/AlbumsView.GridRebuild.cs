@@ -471,18 +471,12 @@ namespace musicApp.Views
         }
 
         private static AlbumGridItem SingleSongTile(Song s) =>
-            new(SingleSongTileTitle(s), s.Artist ?? string.Empty, s) { IsSingleSong = true };
+            new(SongIdentity.DisplayTitle(s), s.Artist ?? string.Empty, s) { IsSingleSong = true };
 
         private static IEnumerable<AlbumGridItem> BuildSongsWithoutAlbum(IEnumerable<Song> songs) => songs
             .Where(s => !RecentlyAddedPlaybackOrder.HasAlbum(s))
             .Select(SingleSongTile)
             .OrderBy(t => t.AlbumTitle, StringComparer.OrdinalIgnoreCase);
-
-        // Untagged files read as "Unknown Title"; the file name says more.
-        private static string SingleSongTileTitle(Song s) =>
-            string.IsNullOrWhiteSpace(s.Title) || s.Title == "Unknown Title"
-                ? System.IO.Path.GetFileNameWithoutExtension(s.FilePath)
-                : s.Title;
 
         private static List<object> BuildRecentlyAddedRows(
             IReadOnlyList<(AlbumGridItem Item, DateTime MaxAdded)> ordered,

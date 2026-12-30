@@ -10,8 +10,10 @@ namespace musicApp.Helpers
         private static readonly HashSet<string> SupportedAudioExtensions =
             new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wav", ".flac", ".m4a", ".aac" };
 
+        /// <summary>"._name.mp3" is macOS metadata next to the real file, not a song.</summary>
         public static bool IsSupportedAudioFile(string path) =>
-            SupportedAudioExtensions.Contains(Path.GetExtension(path));
+            SupportedAudioExtensions.Contains(Path.GetExtension(path)) &&
+            !Path.GetFileName(path).StartsWith("._", StringComparison.Ordinal);
 
         public static string? TryNormalizePath(string? path)
         {

@@ -153,42 +153,24 @@ namespace musicApp
         {
             try
             {
-                if (File.Exists(PreferencesFilePath))
+                var migrated = false;
+                var prefs = SafeFile.Read(PreferencesFilePath, stream =>
                 {
-                    var json = File.ReadAllText(PreferencesFilePath);
-                    var prefs = JsonSerializer.Deserialize<AppPreferences>(json, LoadOptions);
-                    if (prefs != null)
+                    using var reader = new StreamReader(stream);
+                    var json = reader.ReadToEnd();
+                    var loaded = JsonSerializer.Deserialize<AppPreferences>(json, LoadOptions);
+                    if (loaded != null)
                     {
-                        EnsureInitialized(prefs);
-                        if (ApplyLegacyUpdatePreferenceMigrations(json, prefs))
-                            SavePreferencesSync(prefs);
-                        return prefs;
+                        EnsureInitialized(loaded);
+                        migrated = ApplyLegacyUpdatePreferenceMigrations(json, loaded);
                     }
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error loading preferences: {ex.Message}");
-            }
-
-            return CreateDefaultPreferences();
-        }
-
-        public async Task<AppPreferences> LoadPreferencesAsync()
-        {
-            try
-            {
-                if (File.Exists(PreferencesFilePath))
+                    return loaded;
+                });
+                if (prefs != null)
                 {
-                    var json = await File.ReadAllTextAsync(PreferencesFilePath);
-                    var prefs = JsonSerializer.Deserialize<AppPreferences>(json, LoadOptions);
-                    if (prefs != null)
-                    {
-                        EnsureInitialized(prefs);
-                        if (ApplyLegacyUpdatePreferenceMigrations(json, prefs))
-                            await SavePreferencesAsync(prefs);
-                        return prefs;
-                    }
+                    if (migrated)
+                        SavePreferencesSync(prefs);
+                    return prefs;
                 }
             }
             catch (Exception ex)
@@ -226,22 +208,7 @@ namespace musicApp
             try
             {
                 EnsureInitialized(preferences);
-                var json = JsonSerializer.Serialize(preferences, SaveOptions);
-                File.WriteAllText(PreferencesFilePath, json);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error saving preferences: {ex.Message}");
-            }
-        }
-
-        public async Task SavePreferencesAsync(AppPreferences preferences)
-        {
-            try
-            {
-                EnsureInitialized(preferences);
-                var json = JsonSerializer.Serialize(preferences, SaveOptions);
-                await File.WriteAllTextAsync(PreferencesFilePath, json);
+                SafeFile.Write(PreferencesFilePath, s => JsonSerializer.Serialize(s, preferences, SaveOptions));
             }
             catch (Exception ex)
             {

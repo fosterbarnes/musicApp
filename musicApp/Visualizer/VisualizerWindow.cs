@@ -53,6 +53,8 @@ public sealed class VisualizerWindow : Window
         {
             player.TrackChanged -= OnTrackChanged;
             _cursorTimer.Stop();
+            // Closing a window only parks a hosted child window: its render thread and GPU memory stay until this.
+            _host.Dispose();
         };
     }
 

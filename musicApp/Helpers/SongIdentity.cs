@@ -6,6 +6,12 @@ namespace musicApp.Helpers;
 
 public static class SongIdentity
 {
+    /// <summary>The title, or the file name for untagged files: those all read "Unknown Title".</summary>
+    public static string DisplayTitle(Song song) =>
+        string.IsNullOrWhiteSpace(song.Title) || song.Title == "Unknown Title"
+            ? System.IO.Path.GetFileNameWithoutExtension(song.FilePath)
+            : song.Title;
+
     public static bool SamePath(Song? a, Song? b)
     {
         if (a == null || b == null)

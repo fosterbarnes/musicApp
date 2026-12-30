@@ -134,7 +134,8 @@ namespace musicApp
                     return;
                 }
 
-                var jsonFiles = Directory.GetFiles(appDataPath, "*.json", SearchOption.TopDirectoryOnly);
+                // Includes the .bak and .damaged copies SafeFile keeps.
+                var jsonFiles = Directory.GetFiles(appDataPath, "*.json*", SearchOption.TopDirectoryOnly);
 
                 if (jsonFiles.Length == 0)
                 {
@@ -169,9 +170,10 @@ namespace musicApp
 
                 allTracks.Clear();
                 ResetLibraryPathRegistry();
-                filteredTracks.Clear();
                 playlists.Clear();
                 recentlyPlayed.Clear();
+                _offlineTracks.Clear();
+                _offlineRecentlyPlayed.Clear();
                 _player.ClearAll();
 
                 var miniPlayer = _miniPlayerWindow;

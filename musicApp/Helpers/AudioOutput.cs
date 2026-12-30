@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -17,6 +18,7 @@ public static class AudioOutputDeviceFactory
 {
     private const int WasapiLatencyMs = 50;
     private const int BufferedLatencyMs = 100;
+    private const int ElementNotFound = unchecked((int)0x80070490);
 
     /// <summary>How far ahead of the speaker the backend reads samples (its buffer), not counting the device.</summary>
     public static int LatencyMs(AudioOutputBackend backend) => backend switch
@@ -36,6 +38,10 @@ public static class AudioOutputDeviceFactory
                 AudioOutputBackend.WaveOut => new WaveOutEvent() { DesiredLatency = BufferedLatencyMs },
                 _ => new WasapiOut(AudioClientShareMode.Shared, WasapiLatencyMs)
             };
+        }
+        catch (COMException ex) when (ex.HResult == ElementNotFound)
+        {
+            throw new InvalidOperationException("Windows has no sound output device. Connect or turn one on, then press Play.", ex);
         }
         catch (Exception)
         {

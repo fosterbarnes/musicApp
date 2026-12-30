@@ -19,36 +19,77 @@ namespace musicApp
     {
         private const string QueueUndoStatusMessage = "Previous queue available - Ctrl+Z or miniplayer";
         private const int ShuffleAllStartAttempts = 25;
+        private const int RecentlyPlayedMax = 20;
 
-        private readonly Player _player = new(
-            new AudioEngine(
-                AudioOutputDeviceFactory.Create,
-                path => new FileAudioSource(path),
-                new DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher)),
-            UILayoutConstants.PreviousTrackEdgeThresholdSeconds);
+        private static readonly TimeSpan StatusNoticeDuration = TimeSpan.FromSeconds(10);
+
+        private readonly AudioEngine _audioEngine = new(
+            AudioOutputDeviceFactory.Create,
+            path => new FileAudioSource(path),
+            new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        private readonly Player _player;
+        private DefaultDeviceWatcher? _defaultDeviceWatcher;
 
         private string? _queueUndoStatusMessage;
+        private string? _statusNotice;
+        private DispatcherTimer? _statusNoticeTimer;
 
         private Song? CurrentTrack => _player.CurrentTrack;
 
         private void InitializePlayer()
         {
             _player.TrackChanged += OnPlayerTrackChanged;
-            _player.TrackPlayed += AddToRecentlyPlayed;
+            _player.TrackPlayed += OnTrackPlayed;
             _player.PlaybackStateChanged += OnPlayerStateChanged;
             _player.QueueChanged += OnPlayerQueueChanged;
             _player.Failed += OnPlayerFailed;
+            _player.TrackSkipped += track =>
+                ShowStatusNotice($"Skipped \"{SongIdentity.DisplayTitle(track)}\": the file is missing or cannot be played");
             titleBarPlayer.AttachPlayer(_player);
+            try
+            {
+                _defaultDeviceWatcher = new DefaultDeviceWatcher(
+                    new DispatcherSynchronizationContext(Dispatcher), _audioEngine.OnDefaultDeviceChanged);
+            }
+            catch (Exception ex)
+            {
+                // The Windows audio service is off. Playing reports that when it is tried.
+                System.Diagnostics.Debug.WriteLine($"Default device watcher failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>Shows a message in the status bar for a few seconds.</summary>
+        private void ShowStatusNotice(string message)
+        {
+            _statusNotice = message;
+            if (_statusNoticeTimer == null)
+            {
+                _statusNoticeTimer = new DispatcherTimer { Interval = StatusNoticeDuration };
+                _statusNoticeTimer.Tick += (_, _) =>
+                {
+                    _statusNoticeTimer.Stop();
+                    _statusNotice = null;
+                    UpdateStatusBar();
+                };
+            }
+            _statusNoticeTimer.Stop();
+            _statusNoticeTimer.Start();
+            UpdateStatusBar();
         }
 
         private void PlayTrack(Song track, object? requestSource = null)
         {
-            if (!IsValidTrackWithPath(track) || !File.Exists(track.FilePath))
+            if (!IsValidTrackWithPath(track))
                 return;
+            if (!File.Exists(track.FilePath))
+            {
+                ShowStatusNotice($"Cannot play \"{SongIdentity.DisplayTitle(track)}\": the file is missing");
+                return;
+            }
 
             var context = BuildPlayContext(requestSource, track);
             if (context == null && !_player.Queue.Contains(track))
-                context = filteredTracks.ToList();
+                context = allTracks.ToList();
             _player.Play(track, context);
         }
 
@@ -179,7 +220,7 @@ namespace musicApp
                 recentlyPlayed.Remove(existing);
 
             recentlyPlayed.Insert(0, track);
-            while (recentlyPlayed.Count > 20)
+            while (recentlyPlayed.Count > RecentlyPlayedMax)
                 recentlyPlayed.RemoveAt(recentlyPlayed.Count - 1);
         }
 
@@ -193,8 +234,8 @@ namespace musicApp
 
             if (TryResolveTrackToPlayFromActiveView(out var selected, out var requestSource) && selected != null)
                 PlayTrack(selected, requestSource);
-            else if (filteredTracks.Count > 0)
-                PlayTrack(filteredTracks[0]);
+            else if (allTracks.Count > 0)
+                PlayTrack(allTracks[0]);
         }
 
         private void TitleBarPlayer_PreviousTrackRequested(object? sender, EventArgs e)

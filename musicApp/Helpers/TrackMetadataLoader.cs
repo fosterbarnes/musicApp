@@ -12,15 +12,19 @@ namespace musicApp.Helpers;
 
 public static class TrackMetadataLoader
 {
+    private const string UnknownTitle = "Unknown Title";
+    private const string UnknownArtist = "Unknown Artist";
+    private const string UnknownAlbum = "Unknown Album";
+
     public static Song? LoadSong(string filePath, Song? preserveLibraryFieldsFrom = null)
     {
         try
         {
             var track = new Song
             {
-                Title = "Unknown Title",
-                Artist = "Unknown Artist",
-                Album = "Unknown Album",
+                Title = UnknownTitle,
+                Artist = UnknownArtist,
+                Album = UnknownAlbum,
                 DurationTimeSpan = TimeSpan.Zero,
                 Duration = "00:00",
                 FilePath = filePath,
@@ -39,7 +43,7 @@ public static class TrackMetadataLoader
             {
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 var atlTrack = new Track(fs);
-                CopyAtlMetadataMerge(atlTrack, track);
+                ApplyAtlMetadata(atlTrack, track);
 
                 if (atlTrack.Duration > 0)
                 {
@@ -171,7 +175,9 @@ public static class TrackMetadataLoader
         }
     }
 
-    public static void ReloadTagFieldsFromFile(Song track)
+    /// <param name="rebuildThumbnail">False in a full rescan, which clears every thumbnail first and builds each album's
+    /// once at the end; doing it here built the same one again for every song on the album.</param>
+    public static void ReloadTagFieldsFromFile(Song track, bool rebuildThumbnail = true)
     {
         if (track == null || string.IsNullOrWhiteSpace(track.FilePath) || !File.Exists(track.FilePath))
             return;
@@ -186,7 +192,7 @@ public static class TrackMetadataLoader
         {
             using var fs = new FileStream(track.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var atlTrack = new Track(fs);
-            ApplyAtlMetadataFull(atlTrack, track);
+            ApplyAtlMetadata(atlTrack, track);
 
             if (atlTrack.Duration > 0)
             {
@@ -217,6 +223,12 @@ public static class TrackMetadataLoader
             catch
             {
                 // ignore
+            }
+
+            if (!rebuildThumbnail)
+            {
+                track.ThumbnailCachePath = "";
+                return;
             }
 
             if (!string.Equals(prevAlbum, track.Album, StringComparison.Ordinal) ||
@@ -251,62 +263,11 @@ public static class TrackMetadataLoader
         }
     }
 
-    private static void CopyAtlMetadataMerge(Track atlTrack, Song track)
+    private static void ApplyAtlMetadata(Track atlTrack, Song track)
     {
-        if (!string.IsNullOrEmpty(atlTrack.Title)) track.Title = atlTrack.Title;
-        if (!string.IsNullOrEmpty(atlTrack.Artist)) track.Artist = atlTrack.Artist;
-        if (!string.IsNullOrEmpty(atlTrack.Album)) track.Album = atlTrack.Album;
-        if (atlTrack.TrackNumber.HasValue && atlTrack.TrackNumber.Value > 0) track.TrackNumber = atlTrack.TrackNumber.Value;
-        if (atlTrack.Year.HasValue && atlTrack.Year.Value > 0) track.Year = atlTrack.Year.Value;
-        if (!string.IsNullOrEmpty(atlTrack.Genre)) track.Genre = atlTrack.Genre;
-        if (!string.IsNullOrEmpty(atlTrack.AlbumArtist)) track.AlbumArtist = atlTrack.AlbumArtist;
-        if (!string.IsNullOrEmpty(atlTrack.Composer)) track.Composer = atlTrack.Composer;
-        if (atlTrack.DiscNumber.HasValue && atlTrack.DiscNumber.Value > 0) track.DiscNumber = atlTrack.DiscNumber.Value.ToString();
-        if (atlTrack.Bitrate > 0) track.Bitrate = $"{atlTrack.Bitrate} kbps";
-        if (atlTrack.SampleRate > 0) track.SampleRate = $"{atlTrack.SampleRate / 1000.0:F1} kHz";
-
-        if (!string.IsNullOrEmpty(atlTrack.Comment)) track.Comment = atlTrack.Comment;
-
-        var lyricsMerge = LyricsMetadataHelper.ExtractDisplayText(atlTrack);
-        if (!string.IsNullOrEmpty(lyricsMerge))
-            track.Lyrics = lyricsMerge;
-
-        if (atlTrack.BPM.HasValue && atlTrack.BPM.Value > 0)
-            track.BeatsPerMinute = (int)Math.Round(atlTrack.BPM.Value);
-
-        if (atlTrack.TrackTotal.HasValue && atlTrack.TrackTotal.Value > 0)
-            track.TrackTotal = atlTrack.TrackTotal.Value;
-        if (atlTrack.DiscTotal.HasValue && atlTrack.DiscTotal.Value > 0)
-            track.DiscTotal = atlTrack.DiscTotal.Value;
-
-        ApplyCompilationFromTags(atlTrack, track, merge: true);
-
-        if (TryGetAdditional(atlTrack, "BPM", out var bpmStr) && int.TryParse(bpmStr, out int bpm))
-            track.BeatsPerMinute = bpm;
-        else if (TryGetAdditional(atlTrack, "TBPM", out var tbpm) && int.TryParse(tbpm, out bpm))
-            track.BeatsPerMinute = bpm;
-
-        if (TryGetAdditional(atlTrack, "Category", out var cat) && !string.IsNullOrEmpty(cat))
-            track.Category = cat;
-        else if (TryGetAdditional(atlTrack, "TCON", out var tcon) && !string.IsNullOrEmpty(tcon))
-            track.Category = tcon;
-
-        if (atlTrack.Date.HasValue)
-        {
-            track.ReleaseDate = atlTrack.Date.Value;
-        }
-        else if (TryGetAdditional(atlTrack, "TDRC", out var tdrc) &&
-                 DateTime.TryParse(tdrc, out DateTime releaseDate))
-        {
-            track.ReleaseDate = releaseDate;
-        }
-    }
-
-    private static void ApplyAtlMetadataFull(Track atlTrack, Song track)
-    {
-        track.Title = string.IsNullOrEmpty(atlTrack.Title) ? "" : atlTrack.Title;
-        track.Artist = string.IsNullOrEmpty(atlTrack.Artist) ? "" : atlTrack.Artist;
-        track.Album = string.IsNullOrEmpty(atlTrack.Album) ? "" : atlTrack.Album;
+        track.Title = string.IsNullOrEmpty(atlTrack.Title) ? UnknownTitle : atlTrack.Title;
+        track.Artist = string.IsNullOrEmpty(atlTrack.Artist) ? UnknownArtist : atlTrack.Artist;
+        track.Album = string.IsNullOrEmpty(atlTrack.Album) ? UnknownAlbum : atlTrack.Album;
         track.Genre = string.IsNullOrEmpty(atlTrack.Genre) ? "" : atlTrack.Genre;
         track.AlbumArtist = string.IsNullOrEmpty(atlTrack.AlbumArtist) ? "" : atlTrack.AlbumArtist;
         track.Composer = string.IsNullOrEmpty(atlTrack.Composer) ? "" : atlTrack.Composer;
@@ -354,20 +315,7 @@ public static class TrackMetadataLoader
         else
             track.ReleaseDate = null;
 
-        ApplyCompilationFromTags(atlTrack, track, merge: false);
-    }
-
-    private static void ApplyCompilationFromTags(Track atlTrack, Song track, bool merge)
-    {
-        var flag = ReadCompilationFlag(atlTrack);
-        if (!merge)
-        {
-            track.IsCompilation = flag == true;
-            return;
-        }
-
-        if (flag.HasValue)
-            track.IsCompilation = flag.Value;
+        track.IsCompilation = ReadCompilationFlag(atlTrack) == true;
     }
 
     private static bool? ReadCompilationFlag(Track atlTrack)

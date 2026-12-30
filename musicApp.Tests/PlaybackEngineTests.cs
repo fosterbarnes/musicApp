@@ -51,7 +51,7 @@ public class PlaybackEngineTests
         public void Stop() => PlaybackState = PlaybackState.Stopped;
         public void Dispose() { }
 
-        public void RaiseStopped() => PlaybackStopped?.Invoke(this, new StoppedEventArgs());
+        public void RaiseStopped(Exception? error = null) => PlaybackStopped?.Invoke(this, new StoppedEventArgs(error));
 
         public void Render(double seconds)
         {
@@ -80,20 +80,26 @@ public class PlaybackEngineTests
         public readonly AudioEngine Engine;
         public readonly Player Player;
         public readonly List<Song> Songs;
+        public readonly HashSet<string> Unplayable = new();
+        public bool NoDevice;
         private readonly Dictionary<string, int> _openHandles = new();
 
-        public Rig(int crossfadeSeconds, double rampSeconds, double trackSeconds = 3)
+        public Rig(int crossfadeSeconds, double rampSeconds, double trackSeconds = 3, string titles = "abc")
         {
-            Songs = "abc".Select(c => new Song { Title = c.ToString(), FilePath = $@"C:\music\{c}.wav" }).ToList();
+            Songs = titles.Select(c => new Song { Title = c.ToString(), FilePath = $@"C:\music\{c}.wav" }).ToList();
             Engine = new AudioEngine(
                 _ =>
                 {
+                    if (NoDevice)
+                        throw new InvalidOperationException("no device");
                     var output = new FakeOutput();
                     Outputs.Add(output);
                     return output;
                 },
                 path =>
                 {
+                    if (Unplayable.Contains(Path.GetFileNameWithoutExtension(path)))
+                        throw new FileNotFoundException(path);
                     AdjustOpen(path, 1);
                     return new ConstantSource(trackSeconds, 0.25f, onDispose: () => AdjustOpen(path, -1));
                 },
@@ -311,5 +317,138 @@ public class PlaybackEngineTests
 
         Assert.Equal(1, rig.Songs[0].PlayCount);
         Assert.Equal(0, rig.Songs[1].PlayCount);
+    }
+
+    [Fact]
+    public async Task UnplayableSongsAreSkippedInBothDirections()
+    {
+        var rig = new Rig(0, 0, trackSeconds: 1, titles: "abcd");
+        rig.Unplayable.UnionWith(["b", "c"]);
+        var skipped = new List<string>();
+        rig.Player.TrackSkipped += s => skipped.Add(s.Title);
+        rig.Player.Failed += ex => Assert.Fail(ex.Message);
+        await rig.PlayAsync();
+
+        rig.Output.Render(1.5);
+        await rig.Engine.PendingArm;
+        Assert.Equal("d", rig.Player.CurrentTrack?.Title);
+        Assert.True(rig.Player.IsPlaying);
+        Assert.Equal(0, rig.Songs[1].PlayCount);
+
+        rig.Player.Previous();
+        Assert.Equal("a", rig.Player.CurrentTrack?.Title);
+        Assert.Equal(["b", "c", "c", "b"], skipped);
+    }
+
+    [Fact]
+    public async Task ManyUnplayableSongsStopOnceAndKeepTheirPlace()
+    {
+        var rig = new Rig(0, 0, titles: "abcdefghijklmnopq");
+        await rig.PlayAsync();
+        rig.Unplayable.UnionWith("bcdefghijklmnopq".Select(c => c.ToString()));
+        int failures = 0;
+        rig.Player.Failed += _ => failures++;
+
+        rig.Player.Next();
+        Assert.Equal(1, failures);
+        Assert.Equal("b", rig.Player.Queue.Current?.Title);
+
+        rig.Unplayable.Clear(); // the drive is back
+        rig.Player.PlayPause();
+        Assert.Equal("b", rig.Player.CurrentTrack?.Title);
+    }
+
+    [Fact]
+    public async Task PickingAnUnplayableSongReportsItInsteadOfPlayingAnother()
+    {
+        var rig = new Rig(0, 0);
+        rig.Unplayable.Add("a");
+        int failures = 0;
+        rig.Player.Failed += _ => failures++;
+
+        await rig.PlayAsync();
+
+        Assert.Equal(1, failures);
+        Assert.Null(rig.Player.CurrentTrack);
+    }
+
+    [Fact]
+    public async Task LostDeviceContinuesOnTheNextOneAtTheSamePosition()
+    {
+        var rig = new Rig(0, 0);
+        await rig.PlayAsync();
+        rig.Output.Render(1);
+
+        rig.Output.RaiseStopped(new InvalidOperationException("device gone"));
+        await rig.Engine.PendingArm;
+
+        Assert.Equal(2, rig.Outputs.Count);
+        Assert.Equal("a", rig.Player.CurrentTrack?.Title);
+        Assert.True(rig.Player.IsPlaying);
+        Assert.Equal(1, rig.Player.Position.TotalSeconds, 1);
+        Assert.Equal(1, rig.Songs[0].PlayCount);
+
+        rig.Output.Render(2.5);
+        Assert.Equal("b", rig.Player.CurrentTrack?.Title);
+    }
+
+    [Fact]
+    public async Task WithNoDeviceTheSongKeepsItsPlaceUntilPlayWorksAgain()
+    {
+        var rig = new Rig(0, 0);
+        await rig.PlayAsync();
+        rig.Output.Render(1);
+        rig.NoDevice = true;
+        rig.Output.RaiseStopped(new InvalidOperationException("device gone"));
+
+        Assert.False(rig.Player.IsPlaying);
+        Assert.Equal("a", rig.Player.CurrentTrack?.Title);
+        Assert.Equal(1, rig.Player.Position.TotalSeconds, 1);
+
+        string? message = null;
+        rig.Player.Failed += ex => message = ex.Message;
+        rig.Player.PlayPause();
+        Assert.Equal("no device", message);
+        Assert.Equal("a", rig.Player.CurrentTrack?.Title);
+
+        rig.NoDevice = false;
+        rig.Player.PlayPause();
+        Assert.True(rig.Player.IsPlaying);
+        Assert.Equal(1, rig.Player.Position.TotalSeconds, 1);
+    }
+
+    [Fact]
+    public async Task DeviceChangeWhilePausedStaysPaused()
+    {
+        var rig = new Rig(0, 0);
+        await rig.PlayAsync();
+        rig.Output.Render(1);
+        rig.Player.PlayPause();
+
+        rig.Engine.OnDefaultDeviceChanged();
+
+        Assert.False(rig.Player.IsPlaying);
+        Assert.Equal("a", rig.Player.CurrentTrack?.Title);
+        Assert.Equal(1, rig.Player.Position.TotalSeconds, 1);
+    }
+
+    private sealed class BreakingSource : IAudioSource
+    {
+        private int _reads;
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2);
+        public TimeSpan Duration => TimeSpan.FromSeconds(10);
+        public TimeSpan Position { get; set; }
+        public int Read(float[] buffer, int offset, int count) =>
+            _reads++ < 3 ? count : throw new IOException("drive unplugged");
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void FileThatBreaksWhilePlayingEndsOnlyThatSong()
+    {
+        var samples = RenderAll(ArmedMixer(new BreakingSource(), new ConstantSource(2, 0.5f), 0, 0));
+
+        Assert.Equal(0.5f, samples[^2], 3);
+        Assert.InRange(samples.Length, 2 * Rate * 2, 3 * Rate * 2);
     }
 }

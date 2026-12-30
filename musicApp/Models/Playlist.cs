@@ -82,17 +82,23 @@ namespace musicApp
             LastModified = DateTime.Now;
         }
 
-        // Method to reconstruct tracks from file paths
-        public void ReconstructTracks(IEnumerable<Song> availableTracks)
+        /// <summary>Fills <see cref="Tracks"/> from the saved paths. Paths with no song (an unplugged drive) stay saved.</summary>
+        public void ReconstructTracks(IReadOnlyDictionary<string, Song> tracksByPath)
         {
             Tracks.Clear();
             foreach (var filePath in TrackFilePaths)
             {
-                var track = availableTracks.FirstOrDefault(t =>
-                    string.Equals(t.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
-                if (track != null)
+                if (tracksByPath.TryGetValue(filePath, out var track))
                     Tracks.Add(track);
             }
+        }
+
+        public static Dictionary<string, Song> IndexByPath(IEnumerable<Song> songs)
+        {
+            var map = new Dictionary<string, Song>(StringComparer.OrdinalIgnoreCase);
+            foreach (var song in songs)
+                map.TryAdd(song.FilePath, song);
+            return map;
         }
     }
 } 

@@ -110,93 +110,41 @@ namespace musicApp
 
         #region Settings Management
 
-        public AppSettings LoadSettingsSync()
+        private static readonly JsonSerializerOptions LoadOptions = new() { PropertyNameCaseInsensitive = true };
+
+        private static readonly JsonSerializerOptions SaveOptions = new()
         {
-            try
-            {
-                if (File.Exists(SettingsFilePath))
-                {
-                    var json = File.ReadAllText(SettingsFilePath);
-                    var options = new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    };
-                    var settings = JsonSerializer.Deserialize<AppSettings>(json, options);
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
 
-                    if (settings != null)
-                    {
-                        settings.Player ??= new PlayerSettings();
-                        settings.WindowState ??= new WindowStateSettings();
-                        settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
-                        settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
-                        settings.FractalVisualizerWindow ??= new VisualizerWindowStateSettings();
-                        settings.JuliaVisualizerWindow ??= new VisualizerWindowStateSettings();
-                        MigrateLegacySidebarWidth(settings.WindowState);
-                        return settings;
-                    }
-                }
-            }
-            catch
-            {
-            }
-
-            return new AppSettings
-            {
-                Player = new PlayerSettings(),
-                WindowState = new WindowStateSettings()
-            };
-        }
+        public AppSettings LoadSettingsSync() => TryLoadSettings() ?? new AppSettings();
 
         public async Task<AppSettings> LoadSettingsAsync() =>
-            await TryLoadSettingsAsync() ?? new AppSettings();
+            await Task.Run(TryLoadSettings) ?? new AppSettings();
 
-        /// <summary>Defaults when there is no file yet; null when the file exists but could not be read.</summary>
-        private static async Task<AppSettings?> TryLoadSettingsAsync()
+        /// <summary>Defaults when there is no usable file; null when it exists but another program has it locked.</summary>
+        private static AppSettings? TryLoadSettings()
         {
+            AppSettings settings;
             try
             {
-                if (!File.Exists(SettingsFilePath))
-                    return new AppSettings();
-
-                var json = await File.ReadAllTextAsync(SettingsFilePath);
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true
-                };
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, options);
-                if (settings == null)
-                    return null;
-
-                settings.Player ??= new PlayerSettings();
-                settings.WindowState ??= new WindowStateSettings();
-                settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
-                settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
-                settings.FractalVisualizerWindow ??= new VisualizerWindowStateSettings();
-                settings.JuliaVisualizerWindow ??= new VisualizerWindowStateSettings();
-                MigrateLegacySidebarWidth(settings.WindowState);
-                return settings;
+                settings = SafeFile.Read(SettingsFilePath, s => JsonSerializer.Deserialize<AppSettings>(s, LoadOptions))
+                           ?? new AppSettings();
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return null;
             }
-        }
 
-        public async Task SaveSettingsAsync(AppSettings settings)
-        {
-            try
-            {
-                var options = new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-                };
-                var json = JsonSerializer.Serialize(settings, options);
-                await File.WriteAllTextAsync(SettingsFilePath, json);
-            }
-            catch
-            {
-            }
+            settings.Player ??= new PlayerSettings();
+            settings.WindowState ??= new WindowStateSettings();
+            settings.MiniPlayerWindow ??= new MiniPlayerWindowStateSettings();
+            settings.VisualizerWindow ??= new VisualizerWindowStateSettings();
+            settings.FractalVisualizerWindow ??= new VisualizerWindowStateSettings();
+            settings.JuliaVisualizerWindow ??= new VisualizerWindowStateSettings();
+            MigrateLegacySidebarWidth(settings.WindowState);
+            return settings;
         }
 
         private static readonly SemaphoreSlim UpdateGate = new(1, 1);
@@ -211,11 +159,16 @@ namespace musicApp
             await UpdateGate.WaitAsync();
             try
             {
-                // An unreadable file (mid-write elsewhere, corrupt) must not be replaced by defaults plus one change.
-                if (await TryLoadSettingsAsync() is not { } settings)
+                // A locked file must not be replaced by defaults plus one change.
+                if (await Task.Run(TryLoadSettings) is not { } settings)
                     return;
                 mutate(settings);
-                await SaveSettingsAsync(settings);
+                var json = JsonSerializer.SerializeToUtf8Bytes(settings, SaveOptions);
+                await Task.Run(() => SafeFile.Write(SettingsFilePath, s => s.Write(json)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Settings not saved: {ex.Message}");
             }
             finally
             {
@@ -223,16 +176,19 @@ namespace musicApp
             }
         }
 
+        /// <summary>Same as <see cref="UpdateSettingsAsync"/> on this thread, for when Windows is shutting down.</summary>
+        public void UpdateSettingsNow(Action<AppSettings> mutate)
+        {
+            if (TryLoadSettings() is not { } settings)
+                return;
+            mutate(settings);
+            SaveSettingsSync(settings);
+        }
+
         public void SaveSettingsSync(AppSettings settings)
         {
             AppPaths.EnsureAppDataDirectory();
-            var options = new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-            };
-            var json = JsonSerializer.Serialize(settings, options);
-            File.WriteAllText(SettingsFilePath, json);
+            SafeFile.Write(SettingsFilePath, s => JsonSerializer.Serialize(s, settings, SaveOptions));
         }
 
         #endregion

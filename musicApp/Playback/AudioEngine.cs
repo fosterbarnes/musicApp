@@ -16,6 +16,9 @@ public sealed record EngineSettings(
     int CrossfadeSeconds,
     double RampSeconds);
 
+/// <summary>The song's file is missing, damaged or not audio. Any other playback error is the output device's.</summary>
+public sealed class UnplayableTrackException(Exception inner) : Exception(inner.Message, inner);
+
 /// <summary>
 /// Owns the output device and decks. Create and call it on the UI thread: NAudio and the mixer
 /// events are marshalled back to the context captured here.
@@ -24,6 +27,12 @@ public sealed class AudioEngine : IDisposable
 {
     private const int PauseDrainMs = 250;
     private const double ArmLeadSeconds = 5; // Keeps the next file unlocked until shortly before it plays.
+
+    // How long to wait before each try to reopen a lost device. A USB device needs seconds after a wake.
+    private static readonly double[] ReopenDelaysSeconds = [0.3, 1, 2, 4, 8, 15];
+
+    /// <summary>What was playing when the output device went away.</summary>
+    private sealed record Suspended(Song Song, TimeSpan Position, TimeSpan Duration, bool Resume);
 
     private readonly Func<AudioOutputBackend, IWavePlayer> _createOutput;
     private readonly Func<string, IAudioSource> _openSource;
@@ -40,6 +49,7 @@ public sealed class AudioEngine : IDisposable
     private int _pauseVersion;
     private AudioDeck? _current;
     private Song? _releasedSong;
+    private Suspended? _suspended;
     private Song? _armSong;
     private bool _armOverlap;
     private bool _armOpened;
@@ -64,11 +74,15 @@ public sealed class AudioEngine : IDisposable
 
     public event Action<Song>? TrackStarted;
     public event Action? PlaybackEnded;
-    public event Action<Exception>? Failed;
 
-    public Song? CurrentSong => _current?.Song ?? _releasedSong;
-    public TimeSpan Position => _current?.Position ?? TimeSpan.Zero;
-    public TimeSpan Duration => _current?.Duration ?? TimeSpan.Zero;
+    /// <summary>The output device went away; the song and position are kept.</summary>
+    public event Action? OutputLost;
+    /// <summary>The output was reopened and the song continues, or stays paused if it was.</summary>
+    public event Action? OutputRestored;
+
+    public Song? CurrentSong => _current?.Song ?? _suspended?.Song ?? _releasedSong;
+    public TimeSpan Position => _current?.Position ?? _suspended?.Position ?? TimeSpan.Zero;
+    public TimeSpan Duration => _current?.Duration ?? _suspended?.Duration ?? TimeSpan.Zero;
     public bool IsPlaying => _output?.PlaybackState == PlaybackState.Playing && _pauseGate?.IsOpen != false;
     internal Task PendingArm { get; private set; } = Task.CompletedTask;
 
@@ -93,12 +107,9 @@ public sealed class AudioEngine : IDisposable
 
     public void Load(Song song, bool autoPlay, TimeSpan? seekTo = null)
     {
-        TeardownOutput();
-        _releasedSong = null;
-        _pendingPlaybackRestore = null;
-        _current = null;
+        Stop();
 
-        var deck = new AudioDeck(song, _openSource(song.FilePath), _settings.SampleRateHz);
+        var deck = OpenDeck(song, _settings.SampleRateHz);
         try
         {
             if (seekTo is TimeSpan position && position > TimeSpan.Zero && position < deck.Duration)
@@ -119,6 +130,11 @@ public sealed class AudioEngine : IDisposable
 
     public void Play()
     {
+        if (_suspended is { } suspended)
+        {
+            Reopen(suspended, resume: true);
+            return;
+        }
         if (_output == null)
             return;
         _pauseVersion++;
@@ -138,6 +154,8 @@ public sealed class AudioEngine : IDisposable
 
     public void Seek(TimeSpan position)
     {
+        if (_suspended != null)
+            _suspended = _suspended with { Position = position };
         if (_mixer is not { } mixer)
             return;
         mixer.Seek(position);
@@ -150,6 +168,7 @@ public sealed class AudioEngine : IDisposable
         TeardownOutput();
         _current = null;
         _releasedSong = null;
+        _suspended = null;
         _pendingPlaybackRestore = null;
     }
 
@@ -188,12 +207,94 @@ public sealed class AudioEngine : IDisposable
 
         bool rebuild = previous.Backend != settings.Backend || previous.SoftwareVolume != settings.SoftwareVolume ||
                        previous.SampleRateHz != settings.SampleRateHz || previous.Bits != settings.Bits;
-        if (!rebuild || _current == null)
-            return;
+        if (rebuild)
+            ReopenOutput();
+    }
 
-        var (song, playing, position, armSong, armOverlap) = (_current.Song, IsPlaying, Position, _armSong, _armOverlap);
-        Load(song, playing, position);
-        ArmNext(armSong, armOverlap);
+    /// <summary>Moves playback to the current default device, at the same position. Playing or paused stays as it was.</summary>
+    public void ReopenOutput()
+    {
+        if (_suspended is { } waiting)
+            _ = ReopenSoonAsync(waiting);
+        else if (_current != null)
+            Suspend(IsPlaying);
+    }
+
+    /// <summary>WASAPI streams stay on the device they were opened on; Windows moves the older kinds by itself.</summary>
+    public void OnDefaultDeviceChanged()
+    {
+        if (_settings.Backend is AudioOutputBackend.WasapiShared or AudioOutputBackend.WasapiExclusive)
+            ReopenOutput();
+    }
+
+    // Closes the output but keeps the song and position, then tries to open it again right away.
+    private void Suspend(bool resume)
+    {
+        var suspended = new Suspended(_current!.Song, Position, Duration, resume);
+        Stop();
+        _suspended = suspended;
+        try
+        {
+            Reopen(suspended, resume);
+        }
+        catch (Exception)
+        {
+            OutputLost?.Invoke();
+            _ = ReopenSoonAsync(suspended);
+        }
+    }
+
+    private void Reopen(Suspended suspended, bool resume)
+    {
+        try
+        {
+            Load(suspended.Song, resume, suspended.Position);
+        }
+        catch (Exception ex) when (ex is not UnplayableTrackException)
+        {
+            _suspended = suspended; // still no device: keep the place for the next try or the Play button
+            throw;
+        }
+        OutputRestored?.Invoke();
+    }
+
+    private async Task ReopenSoonAsync(Suspended suspended)
+    {
+        foreach (double delay in ReopenDelaysSeconds)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(delay));
+            // Seeking while waiting replaces the record, so compare the song.
+            if (_suspended is not { } now || !ReferenceEquals(now.Song, suspended.Song))
+                return;
+            if (_heldFiles.ContainsKey(now.Song.FilePath))
+                continue;
+            try
+            {
+                Reopen(now, now.Resume);
+                return;
+            }
+            catch (UnplayableTrackException)
+            {
+                PlaybackEnded?.Invoke(); // the file went away too (same USB drive): move on
+                return;
+            }
+            catch (Exception)
+            {
+                // Not back yet.
+            }
+        }
+    }
+
+    private AudioDeck OpenDeck(Song song, int sampleRate)
+    {
+        try
+        {
+            return new AudioDeck(song, _openSource(song.FilePath), sampleRate);
+        }
+        catch (Exception ex)
+        {
+            throw new UnplayableTrackException(ex);
+        }
     }
 
     /// <summary>
@@ -418,7 +519,7 @@ public sealed class AudioEngine : IDisposable
         int sampleRate = _settings.SampleRateHz;
         var open = Task.Run(() =>
         {
-            var opened = new AudioDeck(song, _openSource(song.FilePath), sampleRate);
+            var opened = OpenDeck(song, sampleRate);
             // Checked under the lock so a ReleaseFile that disarmed meanwhile either sees this deck or makes
             // this check fail; either way the deck is closed before the writer touches the file.
             lock (_openLock)
@@ -475,8 +576,9 @@ public sealed class AudioEngine : IDisposable
 
     private void OnOutputStopped(StoppedEventArgs e)
     {
-        if (e.Exception != null)
-            Failed?.Invoke(e.Exception);
+        // Song files never surface errors here (AudioDeck ends the song), so this is the device.
+        if (e.Exception != null && _current != null)
+            Suspend(_pauseGate?.IsOpen != false);
         else
             PlaybackEnded?.Invoke();
     }

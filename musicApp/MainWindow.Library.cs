@@ -43,7 +43,7 @@ namespace musicApp
             var ok = dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK;
             WindowFocusHelper.ScheduleActivate(this);
             if (ok)
-                await LoadMusicFromFolderAsync(dialog.SelectedPath, true, true);
+                await LoadMusicFromFolderAsync(dialog.SelectedPath, saveToSettings: true);
         }
 
         private async Task RescanLibraryAsync()
@@ -60,28 +60,28 @@ namespace musicApp
                 await Task.Run(() => AlbumArtCacheManager.InvalidateAll());
 
                 var totalNewTracks = 0;
-                _libraryPipelinePhase = statusProgress.Begin(100, ("scanning files", 0.7), ("album artwork", 0.3));
+                _libraryPipelinePhase = statusProgress.Begin(100, ("scanning files", 1.0));
                 try
                 {
                     foreach (var folderPath in musicFolders)
                     {
-                        if (Directory.Exists(folderPath))
+                        if (await Task.Run(() => Directory.Exists(folderPath)))
                         {
-                            await LoadMusicFromFolderAsync(folderPath, false, false, null, reloadExistingTracks: true);
+                            await LoadMusicFromFolderAsync(folderPath, reloadExistingTracks: true);
                             totalNewTracks += allTracks.Count(t => LibraryPathHelper.IsFileUnderMusicFolder(t.FilePath, folderPath));
                         }
                     }
 
                     foreach (var folderPath in musicFolders)
                     {
-                        if (!Directory.Exists(folderPath))
+                        if (!await Task.Run(() => Directory.Exists(folderPath)))
                             continue;
 
-                        var diskPaths = LibraryPathHelper.EnumerateFilesRecursive(folderPath)
+                        var diskPaths = await Task.Run(() => LibraryPathHelper.EnumerateFilesRecursive(folderPath)
                             .Where(LibraryPathHelper.IsSupportedAudioFile)
                             .Select(file => LibraryPathHelper.TryNormalizePath(file) ?? "")
                             .Where(path => path.Length > 0)
-                            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                            .ToHashSet(StringComparer.OrdinalIgnoreCase));
                         var missing = allTracks
                             .Where(t => LibraryPathHelper.IsFileUnderMusicFolder(t.FilePath, folderPath))
                             .Where(t => !diskPaths.Contains(LibraryPathHelper.TryNormalizePath(t.FilePath) ?? ""))
@@ -91,7 +91,7 @@ namespace musicApp
 
                     await UpdateLibraryCacheAsync();
                     UpdateUI();
-                    await MaybeRunPostScanSystemArtworkCacheAsync();
+                    StartThumbnailCacheBackfillIfNeeded();
                 }
                 finally
                 {
@@ -103,33 +103,6 @@ namespace musicApp
             catch (Exception ex)
             {
                 MessageDialog.Show(this, "Error", $"Error re-scanning library: {ex.Message}", MessageDialog.Buttons.Ok);
-            }
-        }
-
-        private async Task MaybeRunPostScanSystemArtworkCacheAsync()
-        {
-            // Report into the active library pipeline phase (its last stage); only start a
-            // standalone phase when no outer flow owns one.
-            var phase = _libraryPipelinePhase;
-            var ownsPhase = phase == null && allTracks.Count > 0;
-            if (ownsPhase)
-                phase = statusProgress.Begin(90, ("album artwork", 1.0));
-            var artStage = phase != null ? phase.StageCount - 1 : 0;
-
-            IProgress<(int done, int total)>? progress = null;
-            if (phase != null)
-                progress = new Progress<(int done, int total)>(p => phase.Report(artStage, p.done, p.total));
-
-            try
-            {
-                await ApplyFruitAppStorefrontArtToLibraryAsync(progress, CancellationToken.None).ConfigureAwait(true);
-            }
-            finally
-            {
-                if (ownsPhase)
-                    phase?.Dispose();
-
-                await Dispatcher.InvokeAsync(() => StartThumbnailCacheBackfillIfNeeded());
             }
         }
 
@@ -159,6 +132,7 @@ namespace musicApp
                     {
                         var tracksToRemove = allTracks.Where(t => LibraryPathHelper.IsFileUnderMusicFolder(t.FilePath, folderToRemove)).ToList();
                         RemoveTracksFromCollections(tracksToRemove);
+                        _offlineTracks.RemoveAll(t => LibraryPathHelper.IsFileUnderMusicFolder(t.FilePath, folderToRemove));
 
                         foreach (var playlist in playlists)
                         {
@@ -170,7 +144,8 @@ namespace musicApp
                         }
 
                         await libraryManager.RemoveMusicFolderAsync(folderToRemove);
-                        await libraryManager.RemoveFolderFromCacheAsync(folderToRemove);
+                        await UpdateLibraryCacheAsync();
+                        await libraryManager.SavePlaylistsFromCollectionAsync(playlists);
 
                         UpdateUI();
                         RefreshVisibleViews();
@@ -516,220 +491,6 @@ namespace musicApp
                 $"Writing embedded artwork to files… {embedTotal}/{embedTotal}"));
 
             progress?.Report(new RemoteAlbumArtScanUiProgress(0, -1, "Updating library index…"));
-            await UpdateLibraryCacheAsync();
-            await Dispatcher.InvokeAsync(() => RefreshAfterBatchMetadataEdit());
-            return (ok, skipped, failed);
-        }
-
-        private async Task<(int Ok, int Skipped, int Failed)> ApplyFruitAppStorefrontArtToLibraryAsync(
-            IProgress<(int done, int total)>? progress,
-            CancellationToken cancellationToken)
-        {
-            var list = allTracks.ToList();
-            var fetchCache = new ConcurrentDictionary<string, byte[]?>(StringComparer.Ordinal);
-            using var fetchSerialize = new SemaphoreSlim(1, 1);
-            var networkRequestDone = false;
-
-            int ok = 0, skipped = 0, failed = 0;
-            var progressDone = 0;
-            var total = list.Count;
-            const int storefrontBatchSize = 320;
-            const int storefrontProgressEvery = 22;
-
-            using var fruitAppHttp = AlbumArtRemoteFetcher.CreateFruitAppSearchHttpClient();
-
-            if (total == 0)
-            {
-                await UpdateLibraryCacheAsync();
-                await Dispatcher.InvokeAsync(() => RefreshAfterBatchMetadataEdit());
-                return (0, 0, 0);
-            }
-
-            int scanConcurrencySmoothed = 0;
-            SystemResourceSnapshot? lastResourceSnapshot = null;
-            var batchesSinceSample = int.MaxValue;
-            var batchIndex = 0;
-
-            foreach (var batch in list.Chunk(storefrontBatchSize))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var mustSample = batchIndex == 0 || batchesSinceSample >= 2;
-                int dop;
-                if (mustSample)
-                {
-                    var sampleInterval = lastResourceSnapshot.HasValue && lastResourceSnapshot.Value.CpuBusyPercent < 40
-                        ? TimeSpan.FromMilliseconds(50)
-                        : TimeSpan.FromMilliseconds(100);
-                    lastResourceSnapshot = await Task.Run(
-                            () => WindowsSystemMetrics.Sample(sampleInterval),
-                            cancellationToken)
-                        .ConfigureAwait(true);
-                    dop = ScanConcurrencyAdvisor.Recommend(
-                        lastResourceSnapshot.Value,
-                        Environment.ProcessorCount,
-                        ref scanConcurrencySmoothed);
-                    batchesSinceSample = 0;
-                }
-                else
-                    dop = scanConcurrencySmoothed;
-
-                var parallelOptions = new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = dop,
-                    CancellationToken = cancellationToken
-                };
-
-                await Parallel.ForEachAsync(batch, parallelOptions, async (track, ct) =>
-                {
-                    try
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        var path = track.FilePath;
-                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                        {
-                            Interlocked.Increment(ref failed);
-                            return;
-                        }
-
-                        if (!TryStorefrontAlbumKey(track, out var groupKey))
-                        {
-                            Interlocked.Increment(ref skipped);
-                            return;
-                        }
-
-                        bool skipForEmbed;
-                        try
-                        {
-                            skipForEmbed = await Task.Run(
-                                    () => EmbeddedCoverEligibility.ShouldSkipSystemCacheEmbed(path),
-                                    ct)
-                                .ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch
-                        {
-                            Interlocked.Increment(ref failed);
-                            return;
-                        }
-
-                        if (skipForEmbed)
-                        {
-                            Interlocked.Increment(ref skipped);
-                            return;
-                        }
-
-                        byte[]? pic;
-                        if (!fetchCache.TryGetValue(groupKey, out pic))
-                        {
-                            await fetchSerialize.WaitAsync(ct).ConfigureAwait(false);
-                            try
-                            {
-                                ct.ThrowIfCancellationRequested();
-                                if (!fetchCache.TryGetValue(groupKey, out pic))
-                                {
-                                    if (networkRequestDone)
-                                        await Task.Delay(FruitAppStorefrontBatchDelayMs, ct).ConfigureAwait(false);
-                                    try
-                                    {
-                                        pic = await AlbumArtRemoteFetcher.TryFetchFruitAppStorefrontCoverBytesAsync(
-                                                fruitAppHttp,
-                                                (track.Album ?? "").Trim(),
-                                                track.AlbumArtist,
-                                                track.Artist,
-                                                ct)
-                                            .ConfigureAwait(false);
-                                    }
-                                    catch (OperationCanceledException)
-                                    {
-                                        throw;
-                                    }
-                                    catch
-                                    {
-                                        pic = null;
-                                    }
-
-                                    fetchCache[groupKey] = pic;
-                                    networkRequestDone = true;
-                                }
-                            }
-                            finally
-                            {
-                                fetchSerialize.Release();
-                            }
-                        }
-
-                        if (pic == null || pic.Length == 0)
-                        {
-                            Interlocked.Increment(ref skipped);
-                            return;
-                        }
-
-                        if (!AlbumArtImageNormalizer.TryNormalizeForEmbed(pic, out var normalizedPic))
-                        {
-                            Interlocked.Increment(ref failed);
-                            return;
-                        }
-
-                        var picCopy = (byte[])normalizedPic.Clone();
-                        var release = await Dispatcher.InvokeAsync(
-                            () => ReleasePlaybackForMetadataWrite(path),
-                            DispatcherPriority.Normal,
-                            ct);
-
-                        try
-                        {
-                            var saved = await Task.Run(
-                                    () => TrackMetadataSaver.TrySaveEmbeddedCoverOnly(path, picCopy, null, out _),
-                                    ct)
-                                .ConfigureAwait(false);
-                            if (!saved)
-                                Interlocked.Increment(ref failed);
-                            else
-                            {
-                                Interlocked.Increment(ref ok);
-                                var albumKey = track.Album ?? "";
-                                // Thumbnails are keyed by album artist; loaders also read the older track-artist key.
-                                var artistKey = AlbumArtCacheManager.GetThumbnailCacheArtistKey(track);
-                                var legacyArtistKey = track.Artist ?? "";
-                                await Task.Run(
-                                        () =>
-                                        {
-                                            AlbumArtCacheManager.InvalidateAlbum(albumKey, artistKey);
-                                            AlbumArtCacheManager.InvalidateAlbum(albumKey, legacyArtistKey);
-                                            AlbumArtThumbnailHelper.InvalidateFullSizeCache(path);
-                                            TrackMetadataLoader.ReloadTagFieldsFromFile(track);
-                                        },
-                                        ct)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-                        finally
-                        {
-                            // Not cancellable: a cancelled scan must still give playback (and the file hold) back.
-                            await Dispatcher.InvokeAsync(
-                                () => RestorePlaybackAfterMetadataWrite(release),
-                                DispatcherPriority.Normal,
-                                CancellationToken.None);
-                        }
-                    }
-                    finally
-                    {
-                        var done = Interlocked.Increment(ref progressDone);
-                        if (done % storefrontProgressEvery == 0 || done == total)
-                            progress?.Report((done, total));
-                    }
-                });
-
-                if (!mustSample)
-                    batchesSinceSample++;
-                batchIndex++;
-            }
-
-            progress?.Report((total, total));
-
             await UpdateLibraryCacheAsync();
             await Dispatcher.InvokeAsync(() => RefreshAfterBatchMetadataEdit());
             return (ok, skipped, failed);

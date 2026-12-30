@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 
 namespace musicApp.Helpers;
 
@@ -30,6 +31,22 @@ public class BulkObservableCollection<T> : ObservableCollection<T>
         OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
         OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
+    /// <summary>Removes items by reference in one pass. A single item is a plain remove, which keeps lists' scroll state.</summary>
+    public void RemoveRange(IReadOnlyCollection<T> items)
+    {
+        if (items.Count == 1)
+        {
+            foreach (var item in items)
+                Remove(item);
+            return;
+        }
+
+        var removed = new HashSet<object?>(ReferenceEqualityComparer.Instance);
+        foreach (var item in items)
+            removed.Add(item);
+        ReplaceAll(Items.Where(i => !removed.Contains(i)).ToList());
     }
 
     /// <summary>Replaces all items in one step with a single Reset, so no one ever sees it half-filled.</summary>

@@ -5,7 +5,7 @@ using ATL;
 
 namespace musicApp.Helpers;
 
-public sealed class TrackMetadataEdit
+public sealed record TrackMetadataEdit
 {
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
@@ -27,7 +27,11 @@ public sealed class TrackMetadataEdit
 
 public static class TrackMetadataSaver
 {
-    public static bool TrySave(string filePath, TrackMetadataEdit edit, out string? error)
+    /// <summary>
+    /// Writes only the fields that differ from what was shown. The rest keep what the file has, so placeholders such as
+    /// "Unknown Artist" don't become real tags.
+    /// </summary>
+    public static bool TrySave(string filePath, TrackMetadataEdit shown, TrackMetadataEdit edit, out string? error)
     {
         error = null;
 
@@ -47,45 +51,20 @@ public static class TrackMetadataSaver
 
             var t = new Track(filePath);
 
-            t.Title = edit.Title ?? "";
-            t.Artist = edit.Artist ?? "";
-            t.Album = edit.Album ?? "";
-            t.AlbumArtist = edit.AlbumArtist ?? "";
-            t.Composer = edit.Composer ?? "";
-            t.Genre = edit.Genre ?? "";
-            t.Comment = edit.Comment ?? "";
-
-            if (edit.Year > 0)
-                t.Year = edit.Year;
-            else
-                t.Year = null;
-
-            if (edit.TrackNumber > 0)
-                t.TrackNumber = edit.TrackNumber;
-            else
-                t.TrackNumber = null;
-
-            if (edit.TrackTotal > 0)
-                t.TrackTotal = edit.TrackTotal;
-            else
-                t.TrackTotal = null;
-
-            if (edit.DiscNumber > 0)
-                t.DiscNumber = edit.DiscNumber;
-            else
-                t.DiscNumber = null;
-
-            if (edit.DiscTotal > 0)
-                t.DiscTotal = edit.DiscTotal;
-            else
-                t.DiscTotal = null;
-
-            if (edit.BeatsPerMinute > 0)
-                t.BPM = edit.BeatsPerMinute;
-            else
-                t.BPM = null;
-
-            SetCompilationTag(t, edit.Compilation);
+            if (edit.Title != shown.Title) t.Title = edit.Title;
+            if (edit.Artist != shown.Artist) t.Artist = edit.Artist;
+            if (edit.Album != shown.Album) t.Album = edit.Album;
+            if (edit.AlbumArtist != shown.AlbumArtist) t.AlbumArtist = edit.AlbumArtist;
+            if (edit.Composer != shown.Composer) t.Composer = edit.Composer;
+            if (edit.Genre != shown.Genre) t.Genre = edit.Genre;
+            if (edit.Comment != shown.Comment) t.Comment = edit.Comment;
+            if (edit.Year != shown.Year) t.Year = PositiveOrNull(edit.Year);
+            if (edit.TrackNumber != shown.TrackNumber) t.TrackNumber = PositiveOrNull(edit.TrackNumber);
+            if (edit.TrackTotal != shown.TrackTotal) t.TrackTotal = PositiveOrNull(edit.TrackTotal);
+            if (edit.DiscNumber != shown.DiscNumber) t.DiscNumber = PositiveOrNull(edit.DiscNumber);
+            if (edit.DiscTotal != shown.DiscTotal) t.DiscTotal = PositiveOrNull(edit.DiscTotal);
+            if (edit.BeatsPerMinute != shown.BeatsPerMinute) t.BPM = PositiveOrNull(edit.BeatsPerMinute);
+            if (edit.Compilation != shown.Compilation) SetCompilationTag(t, edit.Compilation);
 
             if (edit.EmbeddedFrontCoverPictureData is { Length: > 0 } picBytes)
             {
@@ -249,6 +228,8 @@ public static class TrackMetadataSaver
             return false;
         }
     }
+
+    private static int? PositiveOrNull(int value) => value > 0 ? value : null;
 
     private static void SetCompilationTag(Track t, bool compilation)
     {
