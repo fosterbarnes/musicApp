@@ -12,7 +12,7 @@ foreach ($a in @($AppLaunchArgs) + @($args)) {
     if ($a -and $a.Trim() -match '^(?i)(--print|--p|-print|-p)$') { $PrintScc = $true }
 }
 
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 $sccTxt = "$repoRoot\.md\scc.txt"
 

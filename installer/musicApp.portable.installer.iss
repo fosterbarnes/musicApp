@@ -35,11 +35,11 @@ UninstallDisplayIcon={app}\{#ExeName}
 ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=win64
 DisableProgramGroupPage=yes
-LicenseFile=C:\Users\Foster\Documents\GitHub\musicApp\LICENSE
+LicenseFile=../LICENSE
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline
 OutputBaseFilename=musicApp-portable-installer
-SetupIconFile=..\.res\icon\musicApp Icon.ico
+SetupIconFile=..\res\icon\musicApp Icon.ico
 SolidCompression=yes
 WizardStyle=classic dark
 
@@ -58,7 +58,7 @@ Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription
 Name: "dotnetdesktop10"; Description: ".NET 10.0 Desktop Runtime"; GroupDescription: "Install Dependencies"
 
 [Files]
-Source: "C:\Users\Foster\Documents\GitHub\musicApp\musicApp\bin\portable\Release\net10.0-windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; Tasks: startmenuicon

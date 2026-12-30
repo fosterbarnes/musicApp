@@ -1,6 +1,6 @@
 #requires -Version 7.0
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 
 $siteIndex = "$repoRoot\musicApp.info\index.html"

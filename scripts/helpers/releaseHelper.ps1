@@ -93,7 +93,10 @@ function assertSource {
 }
 
 function assertBuildTools {
-    foreach ($tool in 'dotnet', '7z', 'scc') { Get-Command $tool -ErrorAction Stop | Out-Null }
+    if (@($targets.Windows).Count -ne 4 -or @('x64','x86','arm64','portable' | Where-Object { $_ -notin $targets.Windows }).Count) {
+        throw 'Installed updaters need the x64, x86, arm64 and portable downloads.'
+    }
+    foreach ($tool in 'dotnet', 'scc') { Get-Command $tool -ErrorAction Stop | Out-Null }
     getInnoSetup | Out-Null
 }
 
@@ -115,19 +118,7 @@ function testDownloads {
 
 function buildRelease {
     assertSource
-    deleteDir $publishFolder
-    # Builds write their platform to the version files. A failed one has to leave them as committed.
-    try { buildAll } finally { setVerBuildPlatform 'portable' }
-    # An older build would ship under the new version's name.
-    $portableBin = "$appRoot\bin\portable\Release\$dotnetFramework"
-    if ((readVerFile -LiteralPath "$portableBin\Version")[0..1] -join ' ' -cne "$versionContents $versionTagContents") {
-        throw 'The portable build is from another version.'
-    }
-    New-Item -ItemType Directory -Path $publishFolder | Out-Null
-    foreach ($target in $buildTargets) {
-        Copy-Item -LiteralPath "$installerOutput\$($target.InstallerName)" -Destination "$publishFolder\$(buildAssetName -Kind Installer -Architecture $target.Architecture)"
-    }
-    runNativeCommand 7z @('a', '-tzip', '-mx=5', "$publishFolder\$(buildAssetName -Kind Portable -Architecture portable)", "$portableBin\*") '7z portable zip'
+    & "$scriptsDir/pack.ps1" all
     assertSource
     $hashes = getHashes
     if ($hashes.Count -ne $assets.Count) { throw 'The build did not make all four downloads.' }

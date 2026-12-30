@@ -12,12 +12,12 @@ library.ps1 -Sample         Build .libraries\sample from the albums in sampleAlb
                             files: no extra disk space)
 library.ps1 -Save <name>    Copy your real library data (not the music) into .libraries\<name>
 
-Use a profile:  .run.ps1 --library <name>   (stage it: changes are saved into the profile)
+Use a profile:  run.ps1 --library <name>   (stage it: changes are saved into the profile)
                 shot.ps1 -Library <name>    (screenshots use a throwaway copy, never change it)
 '@
     return
 }
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 
 if ($Sample) {

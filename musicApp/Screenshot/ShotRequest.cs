@@ -9,7 +9,7 @@ internal enum ShotCapture { Window, Render }
 internal enum ShotPlayback { None, Playing, Paused }
 
 /// <summary>
-/// One scripted screenshot, from launch args (see .scripts\shot.ps1):
+/// One scripted screenshot, from launch args (see scripts\shot.ps1):
 /// --shot &lt;view&gt; --shot-out &lt;png&gt; [--shot-log &lt;txt&gt;] [--shot-size default|max|WxH]
 /// [--shot-capture window|render] [--shot-scale n] [--shot-state none|playing|paused]
 /// [--shot-song &lt;search&gt;] [--shot-at &lt;seconds&gt;] [--shot-wait &lt;seconds&gt;]

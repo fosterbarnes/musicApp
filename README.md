@@ -35,42 +35,42 @@ This project is in early development, bugs are expected. Windows only (for now).
 
 | <h3>Albums</h3> |
 |:---:|
-| ![Albums](./.res/scr/albums.png) |
+| ![Albums](./res/scr/albums.png) |
 
 | <h3>Songs</h3> |
 |:---:|
-| ![Songs](./.res/scr/songs.png) |
+| ![Songs](./res/scr/songs.png) |
 
 | <h3>Artists</h3> |
 |:---:|
-| ![Artists](./.res/scr/artists.png) |
+| ![Artists](./res/scr/artists.png) |
 
 <details>
 <summary>More Screenshots:</summary>
 
 | <h3>Genres</h3> |
 |:---:|
-| ![Genres](./.res/scr/genres.png) |
+| ![Genres](./res/scr/genres.png) |
 
 | <h3>Playlists</h3> |
 |:---:|
-| ![Playlists](./.res/scr/playlists.png) |
+| ![Playlists](./res/scr/playlists.png) |
 
 | <h3>Recently Played</h3> |
 |:---:|
-| ![Recently Played](./.res/scr/recent.png) |
+| ![Recently Played](./res/scr/recent.png) |
 
 | <h3>Queue</h3> |
 |:---:|
-| ![Queue](./.res/scr/queue.png) |
+| ![Queue](./res/scr/queue.png) |
 
 | <h3>Search</h3> |
 |:---:|
-| ![Search](./.res/scr/search.png) |
+| ![Search](./res/scr/search.png) |
 
 | <h3>Info</h3> |
 |:---:|
-| ![Info](./.res/scr/info.png) |
+| ![Info](./res/scr/info.png) |
 
 </details>
 

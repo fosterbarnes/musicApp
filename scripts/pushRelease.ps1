@@ -1,18 +1,30 @@
 #requires -Version 7.0
-param([Alias('n')][switch]$DryRun, [switch]$Agent, [string]$AmendCommit, [Alias('h')][switch]$Help)
+param([switch]$Plan, [Alias('n')][switch]$DryRun, [switch]$Agent, [string]$AmendCommit, [Alias('h')][switch]$Help)
 if ($Help) {
     Write-Host @'
+pushRelease.ps1 -Plan   Inspect the previous release and targets before a bump.
 pushRelease.ps1 [-DryRun]: builds the pushed commit and publishes it as a GitHub release.
-Run newVersion.ps1, prePush.ps1 -ChecksOnly and push.ps1 first, and write the public notes in release.md.
+Run bump.ps1, check.ps1 all -RefreshReadme and push.ps1 first, and write the public notes in release.md.
 The files go up as a draft, are verified, then published. Repeat it to resume. -DryRun only checks.
 The download buttons and changelog link are added to the notes.
 agentPush.ps1 -Release runs the tests and commits too.
 '@
     return
 }
-. "$PSScriptRoot\scriptHelper.ps1"
-. "$PSScriptRoot\releaseHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
+trap { closeOut $_; break }
+. "$PSScriptRoot/helpers/releaseHelper.ps1"
+. "$PSScriptRoot/helpers/docsHelper.ps1"
+. "$PSScriptRoot/helpers/packageHelper.ps1"
 assertIgnored
+if ($projectType -ne 'Published') { throw 'Only Published projects can publish.' }
+if ($Plan) {
+    assertBuildTools
+    if ((github user).login -cne $appPublisher) { throw 'Check the signed-in GitHub account.' }
+    $all = @(getReleases)
+    return [pscustomobject]@{ Repository=$ghRepo; FirstPublicRelease=!@($all | Where-Object { !$_.draft }).Count
+        PreviousTag=(getPreviousTag $all); Targets=$targets.Windows; Version=$versionContents }
+}
 if ($versionContents -notmatch '^\d+\.\d+\.\d+$') { throw "Only x.y.z versions can be released, not $versionContents." }
 assertCodename $versionTagContents
 
@@ -58,7 +70,7 @@ if ($amend -and (-not $dirty -or -not $resuming -or -not $state.canAmend -or $st
     throw 'Only an unpushed release commit whose build failed can be amended, and there has to be a fix.'
 }
 $linked = testGeneratedFiles
-if (-not $Agent -and -not $linked) { throw 'The README, website or version files are not ready for this version. Run prePush.ps1 -ChecksOnly and push that.' }
+if (-not $Agent -and -not $linked) { throw 'The README and website are not ready for this version. Run check.ps1 all -RefreshReadme and push that.' }
 $needsCommit = $amend -or ($Agent -and -not $resuming -and ($dirty -or -not $linked))
 if ($tagged -and ($tagged -cne $head -or $needsCommit)) { throw "The tag $releaseTag already exists on another commit." }
 if ($item -and -not $tagged) { throw "The tag $releaseTag is missing from GitHub." }
@@ -68,9 +80,9 @@ if ($needsCommit -and -not $amend -and -not $notes) { throw 'Missing commit.md.'
 $notes ??= @{ Subject = invokeGit log -1 --format=%s; Body = (invokeGit log -1 --format=%b) -join "`n" }
 if ($Agent) {
     assertSubject $notes.Subject -Release
-    $pushedVersion = @(invokeGit show "${remote}:.version/version")[0].Trim()
+    $pushedVersion = @(pushedVersionAt $remote)[0].Trim()
     if (($needsCommit -or $remote -cne $head) -and [version]$versionContents -le [version]$pushedVersion) {
-        throw "A release needs a version newer than $pushedVersion. Run newVersion.ps1."
+        throw "A release needs a version newer than $pushedVersion. Run bump.ps1."
     }
 }
 # Installed copies read the codename from this title to work out the file names. Keep the format.
@@ -84,7 +96,7 @@ $needsChecks = $Agent -and (-not $resuming -or $amend)
 if (-not $ready) { assertBuildTools }
 if ($DryRun) {
     if ($needsChecks) { Write-Host 'Would run the tests' }
-    if ($needsCommit) { Write-Host "Would update the README, task lists, website and version files, then $($amend ? 'amend the release commit' : 'commit everything')" }
+    if ($needsCommit) { Write-Host "Would update the README, task lists, website, then $($amend ? 'amend the release commit' : 'commit everything')" }
     if (-not $published) { Write-Host ($ready ? 'Would reuse the finished build' : 'Would build the installers and portable ZIP') }
     if ($needsCommit -or $remote -cne $head) { Write-Host "Would push to origin/$branch" }
     Write-Host ($published ? 'Would verify the published release' : "Would tag $releaseTag, then upload, verify and publish a draft")
@@ -94,8 +106,7 @@ if ($DryRun) {
 if (-not $published) {
     if ($needsChecks) {
         $before = getSourceTree
-        runTests
-        if ($needsCommit) { updateGeneratedFiles }
+        & "$scriptsDir/check.ps1" all -RefreshReadme:$needsCommit
         $checked = getSourceTree
         $edited = @(invokeGit diff-tree -r --name-only $before $checked) | Where-Object { $_ -cnotin $generatedFiles }
         if ($edited) { throw "Files changed during the tests. Run this again. $($edited -join ', ')" }
@@ -122,4 +133,4 @@ if (-not $published) {
 assertPublished
 Remove-Item -LiteralPath $releaseFile, $stateFile
 if (-not $Agent -and -not $env:BASE_BUILD_PIPELINE) { openUrl "$appURL/releases/tag/$releaseTag" }
-closeOut 3
+closeOut

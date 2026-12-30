@@ -1,0 +1,13 @@
+<Project>
+  <!-- Installed apps and updaters read version, codename and build kind in that order. -->
+  <Target Name="WriteMusicAppVersion" AfterTargets="Build">
+    <ReadLinesFromFile File="$(MSBuildThisFileDirectory)../VERSION">
+      <Output TaskParameter="Lines" ItemName="MusicAppVersion" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <MusicAppKind>$(Platform)</MusicAppKind>
+      <MusicAppKind Condition="'$(Platform)' == 'AnyCPU' or '$(Platform)' == ''">portable</MusicAppKind>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(TargetDir)Version" Lines="@(MusicAppVersion);$(MusicAppKind)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

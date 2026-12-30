@@ -1,8 +1,11 @@
 #requires -Version 7.0
 # Regenerates Features.md from Tasks.md (README is not modified).
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
+. "$PSScriptRoot/helpers/docsHelper.ps1"
+$tasksRaw = [IO.File]::ReadAllText($tasks)
+$featuresRaw = [IO.File]::ReadAllText($features)
 
 $newLine = [Environment]::NewLine
 $taskLines = Trim-TrailingBlankLines (Normalize-MarkdownLineArray -Lines $tasksRaw)

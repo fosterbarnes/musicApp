@@ -1,5 +1,6 @@
 #requires -Version 7.0
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
+trap { closeOut $_; break }
 # Changes the version and codename together, once per release.
 # $args instead of param(), because PowerShell doesn't pass flags like -++ through.
 $flag, $codename, $extra = @($args | ForEach-Object { "$_".Trim() })
@@ -9,14 +10,14 @@ if ($flag -ne '--' -and "$($MyInvocation.Statement)" -match '\s--(\s|$)') { $fla
 if ($extra) { throw "Unknown argument: $extra" }
 if ($flag -in '-h', '--help') {
     Write-Host @'
-newVersion.ps1 [size] [codename]    Without a size, a patch bump. Without a codename, a random one
-newVersion.ps1 major / + / -+       Major bump
-newVersion.ps1 minor / ++ / -++     Minor bump
-newVersion.ps1 patch / +++ / -+++   Patch bump
-newVersion.ps1 -                    Major bump down
-newVersion.ps1 --                   Minor bump down
-newVersion.ps1 ---                  Patch bump down
-newVersion.ps1 name [codename]      Same version, new codename
+bump.ps1 [size] [codename]    Without a size, a patch bump. Without a codename, a random one
+bump.ps1 major / + / -+       Major bump
+bump.ps1 minor / ++ / -++     Minor bump
+bump.ps1 patch / +++ / -+++   Patch bump
+bump.ps1 -                    Major bump down
+bump.ps1 --                   Minor bump down
+bump.ps1 ---                  Patch bump down
+bump.ps1 name [codename]      Same version, new codename
 '@
     return
 }
@@ -35,6 +36,6 @@ if ($flag -ne 'name') {
     if (-not $down) { $parts[$size - 1]++ } elseif ($parts[$size - 1] -gt 0) { $parts[$size - 1]-- } else { throw "$versionContents can't go down there." }
     for ($i = $size; $i -lt 3; $i++) { $parts[$i] = 0 }
 }
-writeVerFile -SemVer ($parts -join '.') -Tag $codename -Build $versionBuildContents
+writeFileNoBom $version "$($parts -join '.')`n$codename`n"
 Write-Host "Version $versionContents $versionTagContents -> $($parts -join '.') $codename"
-closeOut 0
+closeOut -Seconds 0

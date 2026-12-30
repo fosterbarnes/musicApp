@@ -1,5 +1,5 @@
 #define AppName "musicApp"
-#define AppDisplayName "musicApp (x86)"
+#define AppDisplayName "musicApp (arm64)"
 #ifndef AppVersion
 #define AppVersion "0.1.2"
 #endif
@@ -11,13 +11,13 @@
 #define ExeName "musicApp.exe"
 
 ; WPF -> Windows Desktop bundle, not core-only dotnet-runtime-*.
-#define DotNetPrereqUrl "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.10/windowsdesktop-runtime-10.0.10-win-x86.exe"
-#define DotNetPrereqFile "windowsdesktop-runtime-10.0.10-win-x86.exe"
+#define DotNetPrereqUrl "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.10/windowsdesktop-runtime-10.0.10-win-arm64.exe"
+#define DotNetPrereqFile "windowsdesktop-runtime-10.0.10-win-arm64.exe"
 #define DotNetPrereqVersion "10.0.10"
-#define DotNetPrereqRegArch "x86"
+#define DotNetPrereqRegArch "arm64"
 
 [Setup]
-AppId={{114D67E2-45A7-4EC9-9A07-C33BD16FC619}
+AppId={{E8F9A0B1-C2D3-4E5F-8A9B-0C1D2E3F4A5B}
 AppName={#AppName}
 UninstallDisplayName={#AppDisplayName}
 AppVersion={#AppVersion}
@@ -28,14 +28,14 @@ AppSupportURL={#AppURL}
 AppUpdatesURL={#AppURL}
 DefaultDirName={localappdata}\{#AppName}
 UninstallDisplayIcon={app}\{#ExeName}
-ArchitecturesAllowed=x86compatible
-ArchitecturesInstallIn64BitMode=
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
 DisableProgramGroupPage=yes
-LicenseFile=C:\Users\Foster\Documents\GitHub\musicApp\LICENSE
+LicenseFile=../LICENSE
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline
-OutputBaseFilename=musicApp-x86-installer
-SetupIconFile=..\.res\icon\musicApp Icon.ico
+OutputBaseFilename=musicApp-arm64-installer
+SetupIconFile=..\res\icon\musicApp Icon.ico
 SolidCompression=yes
 WizardStyle=classic dark
 
@@ -54,7 +54,7 @@ Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription
 Name: "dotnetdesktop10"; Description: ".NET 10.0 Desktop Runtime"; GroupDescription: "Install Dependencies"
 
 [Files]
-Source: "C:\Users\Foster\Documents\GitHub\musicApp\musicApp\bin\x86\Release\net10.0-windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; Tasks: startmenuicon

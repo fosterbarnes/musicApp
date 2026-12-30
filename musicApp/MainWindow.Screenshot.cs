@@ -12,7 +12,7 @@ using musicApp.Screenshot;
 namespace musicApp
 {
     /// <summary>
-    /// Scripted screenshots (.scripts\shot.ps1): once the library has loaded, sets the player state, opens the
+    /// Scripted screenshots (scripts\shot.ps1): once the library has loaded, sets the player state, opens the
     /// view, sizes its window, waits until it stops changing, saves a PNG and exits without saving settings.
     /// Exit code 0 = saved, 2 = saved but the view never settled, 1 = failed (reason in the log).
     /// </summary>

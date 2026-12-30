@@ -7,7 +7,8 @@ commit.md is deleted once it is committed. With nothing to commit, it pushes the
 '@
     return
 }
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
+trap { closeOut $_; break }
 assertIgnored
 if (Test-Path -LiteralPath $stateFile) { throw 'Finish the pending release first. See pushRelease.ps1 -h.' }
 $branch = getPushBranch
@@ -28,4 +29,4 @@ if ($changes) {
 if ($DryRun) { Write-Host "Would push to origin/$branch"; return }
 pushBranch $branch
 if (-not $env:BASE_BUILD_PIPELINE) { openUrl $appURL }
-closeOut 3
+closeOut

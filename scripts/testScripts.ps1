@@ -27,8 +27,8 @@ function localGit {
 }
 function getHead { localGit rev-parse HEAD }
 function getPushed { (localGit ls-remote origin refs/heads/main).Split("`t")[0] }
-function getVersion { @(Get-Content .version/version)[0] }
-function getCodename { @(Get-Content .version/version)[1] }
+function getVersion { @(Get-Content VERSION)[0] }
+function getCodename { @(Get-Content VERSION)[1] }
 
 # Answers like the GitHub CLI and keeps the release in memory.
 function gh {
@@ -82,29 +82,33 @@ try {
     # Keeps the scripts from opening the browser or closing the window.
     $env:BASE_BUILD_PIPELINE = '1'
     $repo = Join-Path $root 'test checkout'
-    foreach ($folder in '.scripts', '.version', '.md', 'musicApp.info') { New-Item -ItemType Directory -Path "$repo/$folder" -Force | Out-Null }
+    foreach ($folder in 'scripts/helpers', '.md', 'musicApp.info') { New-Item -ItemType Directory -Path "$repo/$folder" -Force | Out-Null }
     Set-Location $repo
-    foreach ($file in '.gitignore', '.gitattributes', 'README.md', '.version/version', '.version/versionBuild', '.md/Tasks.md', '.md/Features.md',
+    foreach ($file in '.gitignore', '.gitattributes', 'README.md', 'VERSION', '.md/Tasks.md', '.md/Features.md',
         '.md/ToDo.md', '.md/scc.txt', 'musicApp.info/index.html') { Copy-Item "$source/$file" $file }
-    Copy-Item "$PSScriptRoot/*.ps1" .scripts
-    # The files hold the commit they were built from, like the real apps do. Builds also touch the version files.
-    Set-Content .scripts/build.ps1 @'
-. "$PSScriptRoot\scriptHelper.ps1"
+    foreach ($script in 'config','agentPush','bump','push','pushRelease','pack','check','countCode','syncWeb','taskCounter','updateReadme','writeFeatures',
+        'helpers/scriptHelper','helpers/releaseHelper','helpers/docsHelper','helpers/buildHelper') {
+        Copy-Item "$PSScriptRoot/$script.ps1" "scripts/$script.ps1"
+    }
+    # Simulate compilation and Inno. Run the real packaging and payload checks.
+    Set-Content scripts/build.ps1 @'
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 $mock.builds++
-setVerBuildPlatform 'x64'
 if ($mock.failBuild) { throw 'Build failed' }
 if ($mock.editDuringBuild) { Set-Content change.txt 'edited during the build' }
-$portableBin = "$appRoot\bin\portable\Release\$dotnetFramework"
-New-Item -ItemType Directory $portableBin -Force | Out-Null
-setVerBuildPlatform 'portable'
-Copy-Item $version "$portableBin\Version"
-if ($mock.staleBuild) { Set-Content "$portableBin\Version" "0.0.1`noldBuild`nportable" }
-Set-Content "$portableBin\musicApp.exe" "portable $(git rev-parse HEAD)"
+foreach ($arch in $targets.Windows) {
+    $folder = "$publishFolder/build/windows-$arch"
+    New-Item -ItemType Directory $folder -Force | Out-Null
+    Set-Content "$folder/Version" "$versionContents`n$versionTagContents`n$arch"
+    if ($mock.staleBuild) { Set-Content "$folder/Version" "0.0.1`noldBuild`n$arch" }
+    foreach ($file in 'musicApp.exe','musicApp-updater.exe','musicApp-updater-swap.exe') {
+        Set-Content "$folder/$file" "$arch $(git rev-parse HEAD)"
+    }
+}
 '@
-    Set-Content .scripts/buildInstaller.ps1 @'
-. "$PSScriptRoot\scriptHelper.ps1"
-New-Item -ItemType Directory $installerOutput -Force | Out-Null
-foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.InstallerName)" "$($target.Architecture) $(git rev-parse HEAD)" }
+    Set-Content scripts/helpers/packageHelper.ps1 @'
+function getInnoSetup { 'ISCC.exe' }
+function makeInstaller($Platform,$Stage,$Name) { Set-Content "$Stage/$Name" "$Platform $(git rev-parse HEAD)" }
 '@
     New-Item -ItemType File -Path "$root/ISCC.exe" | Out-Null
     $env:PATH = "$root;$env:PATH"
@@ -127,10 +131,13 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     $oldName = getCodename
     localGit push -q origin "HEAD:refs/tags/v$old"
     $mock.latest = @{ tag_name = "v$old"; draft = $false; prerelease = $false; id = 1 }
-    $agent = './.scripts/agentPush.ps1'
-    $state = '.scripts/releaseState.json'
+    $agent = './scripts/agentPush.ps1'
+    $state = 'scripts/releaseState.json'
 
     Write-Host '--- ordinary pushes'
+    $plan = & ./scripts/pushRelease.ps1 -Plan
+    expect ($plan.PreviousTag -eq "v$old" -and $plan.Targets.Count -eq 4 -and !$mock.writes) 'release plan'
+    expect (!(Test-Path scripts/remoteHelper.ps1)) 'private tooling excluded'
     $first = getHead
     rejects { & $agent } 'Nothing to commit'
     Set-Content change.txt ordinary
@@ -152,33 +159,33 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     expect (-not (Test-Path commit.md) -and -not $mock.builds -and -not $mock.tests -and -not $mock.compiles) 'an ordinary push only pushes'
     expect ((getHead) -ne $first -and (getHead) -eq (getPushed) -and -not (localGit log -1 --format=%b)) 'ordinary push'
     Set-Content change.txt manual
-    & ./.scripts/push.ps1 'any message works'
+    & ./scripts/push.ps1 'any message works'
     expect ((localGit log -1 --format=%s) -eq 'any message works' -and (getHead) -eq (getPushed)) 'manual push'
     Set-Content change.txt again
     Set-Content commit.md "manual title`n`nBody"
-    & ./.scripts/push.ps1
+    & ./scripts/push.ps1
     expect ((localGit log -1 --format=%b) -match 'Body' -and -not (Test-Path commit.md)) 'manual push with commit.md'
-    rejects { & ./.scripts/push.ps1 -Force } 'Force'
+    rejects { & ./scripts/push.ps1 -Force } 'Force'
 
     Write-Host '--- versions'
     foreach ($names in @('major', '+', '-+'), @('minor', '++', '-++'), @('patch', '+++', '-+++')) {
-        $results = foreach ($name in $names) { & ./.scripts/newVersion.ps1 $name ggGg; "$(getVersion) $(getCodename)"; localGit restore . }
+        $results = foreach ($name in $names) { & ./scripts/bump.ps1 $name ggGg; "$(getVersion) $(getCodename)"; localGit restore . }
         expect (@($results | Select-Object -Unique).Count -eq 1 -and $results[0] -match '^\d+\.\d+\.\d+ ggGg$' -and $results[0] -ne "$old ggGg") $names[0]
     }
-    foreach ($bad in 'one', 'wittyTeapots1', 'elevenlettrTeapot') { rejects { & ./.scripts/newVersion.ps1 patch $bad } 'Invalid codename' }
-    rejects { & ./.scripts/newVersion.ps1 patch ggGg extra } 'Unknown argument'
-    rejects { & ./.scripts/newVersion.ps1 patch } 'word list'
-    New-Item -ItemType Directory .res/exe -Force | Out-Null
-    Set-Content .res/exe/YapBot.json '["Witty","a","extraordinarily","TEAPOT"]'
-    & ./.scripts/newVersion.ps1 patch
+    foreach ($bad in 'one', 'wittyTeapots1', 'elevenlettrTeapot') { rejects { & ./scripts/bump.ps1 patch $bad } 'Invalid codename' }
+    rejects { & ./scripts/bump.ps1 patch ggGg extra } 'Unknown argument'
+    rejects { & ./scripts/bump.ps1 patch } 'word list'
+    New-Item -ItemType Directory res/exe -Force | Out-Null
+    Set-Content res/exe/YapBot.json '["Witty","a","extraordinarily","TEAPOT"]'
+    & ./scripts/bump.ps1 patch
     expect ((getCodename) -cmatch '^(witty|teapot)(Witty|Teapot)$') 'a random codename uses only words that fit'
     localGit restore .
-    & ./.scripts/newVersion.ps1 name ggGg
+    & ./scripts/bump.ps1 name ggGg
     expect ((getVersion) -eq $old -and (getCodename) -ceq 'ggGg') 'a new codename keeps the version'
     localGit restore .
 
     Write-Host '--- release checks'
-    & ./.scripts/newVersion.ps1 patch ggGg
+    & ./scripts/bump.ps1 patch ggGg
     $v = getVersion
     $before = getHead
     Set-Content commit.md "v$v ggGg [fix > keep queue; feat. > add bar]`n`nPrivate explanation"
@@ -194,7 +201,7 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     Set-Content release.md 'Private explanation'
     rejects { & $agent -Release } 'repeats the commit'
     Set-Content release.md '- Kept the queue in order.'
-    rejects { & ./.scripts/pushRelease.ps1 } 'Commit and push'
+    rejects { & ./scripts/pushRelease.ps1 } 'Commit and push'
     rejects { & $agent -Release -AmendCommit $before } 'can be amended'
     $mock.login = 'someone-else'
     rejects { & $agent -Release } 'Sign in'
@@ -206,8 +213,6 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     rejects { & $agent -Release } 'already has a release'
     $mock.item = $null
     $statusBefore = localGit status --porcelain
-    # As if x64 was the last platform built or run.
-    Set-Content .version/version "$v`nggGg`nx64" -NoNewline
     & $agent -Release -DryRun
     expect (-not $mock.writes -and -not $mock.builds -and -not $mock.tests -and -not (Test-Path $state) -and
         "$(localGit status --porcelain)" -eq "$statusBefore") 'a release dry run changes nothing'
@@ -229,7 +234,7 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     foreach ($file in 'README.md', 'musicApp.info/index.html') {
         expect (localGit show "HEAD:$file" | Select-String "download/v$v/musicApp-v$v-ggGg-x64-installer.exe") "the release commit has the $file links"
     }
-    expect ((localGit show HEAD:.version/version)[2] -eq 'portable' -and -not (localGit status --porcelain)) 'a failed build leaves the version files as committed'
+    expect ((localGit show HEAD:VERSION)[1] -ceq 'ggGg' -and -not (localGit status --porcelain)) 'a failed build leaves the version files as committed'
     $tests = $mock.tests
     rejects { & $agent -Release } 'Build failed'
     expect ($mock.tests -eq $tests -and (getHead) -eq $failed) 'retrying a build does not repeat the tests'
@@ -237,9 +242,9 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     Set-Content change.txt corrected
     rejects { & $agent -Release } 'new changes on top'
     rejects { & $agent -Release -AmendCommit $before } 'can be amended'
-    Set-Content .version/version "$v`notherName`nportable" -NoNewline
+    Set-Content VERSION "$v`notherName" -NoNewline
     rejects { & $agent -Release -AmendCommit $failed } 'codename has to stay'
-    localGit restore .version/version
+    localGit restore VERSION
     $mock.failBuild = $false
     $mock.editDuringBuild = $true
     rejects { & $agent -Release -AmendCommit $failed } 'Files changed during the release.*change.txt'
@@ -258,8 +263,8 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     rejects { & $agent -Release } 'push'
     localGit config --unset "url.$root/missing.git.pushInsteadOf"
     expect ((getPushed) -eq $before -and (getHead) -eq $released -and -not $mock.writes) 'a failed push keeps the commit and build'
-    rejects { & ./.scripts/newVersion.ps1 } 'Finish the pending release'
-    rejects { & ./.scripts/push.ps1 } 'Finish the pending release'
+    rejects { & ./scripts/bump.ps1 } 'Finish the pending release'
+    rejects { & ./scripts/push.ps1 } 'Finish the pending release'
     rejects { & $agent } 'Resume the pending release'
     Set-Content change.txt late
     rejects { & $agent -Release -AmendCommit $released } 'can be amended'
@@ -303,7 +308,7 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
     $mock.latest = $mock.item
     $mock.item = $null
     $builds = $mock.builds
-    & ./.scripts/newVersion.ps1 minor nextBuild
+    & ./scripts/bump.ps1 minor nextBuild
     Set-Content commit.md "v$(getVersion) nextBuild [feat. > show previews]"
     Set-Content release.md '- Added previews.'
     & $agent -Release
@@ -312,14 +317,14 @@ foreach ($target in $buildTargets) { Set-Content "$installerOutput\$($target.Ins
 
     Write-Host '--- manual release'
     $mock.latest = $mock.item = $null
-    & ./.scripts/newVersion.ps1 major lastBuild
-    & ./.scripts/push.ps1 'only the version'
+    & ./scripts/bump.ps1 major lastBuild
+    & ./scripts/push.ps1 'only the version'
     Set-Content release.md '- First features.'
-    rejects { & ./.scripts/pushRelease.ps1 } 'not ready for this version'
-    & ./.scripts/prePush.ps1 -ChecksOnly
-    & ./.scripts/push.ps1 'manual release'
+    rejects { & ./scripts/pushRelease.ps1 } 'not ready for this version'
+    & ./scripts/check.ps1 all -RefreshReadme
+    & ./scripts/push.ps1 'manual release'
     $builds = $mock.builds
-    & ./.scripts/pushRelease.ps1
+    & ./scripts/pushRelease.ps1
     expect ($mock.item.body.EndsWith("</table>`n`n- First features.") -and $mock.builds -eq $builds + 1 -and
         $mock.item.name -ceq "musicApp v$(getVersion) lastBuild") 'first release without a changelog link'
 

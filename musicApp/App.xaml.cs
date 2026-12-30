@@ -27,7 +27,7 @@ namespace musicApp
             return r;
         }
 
-        /// <summary>Set when launched by .scripts\shot.ps1: take one screenshot and exit.</summary>
+        /// <summary>Set when launched by scripts\shot.ps1: take one screenshot and exit.</summary>
         internal static Screenshot.ShotRequest? Shot { get; private set; }
 
         protected override void OnStartup(StartupEventArgs e)

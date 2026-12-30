@@ -4,7 +4,7 @@ param([switch]$Release, [Alias('n')][switch]$DryRun, [string]$AmendCommit, [Alia
 if ($Help) {
     Write-Host @'
 agentPush.ps1            Commits everything with commit.md and pushes. The version has to stay the same.
-agentPush.ps1 -Release   Releases the version newVersion.ps1 prepared, using commit.md and release.md:
+agentPush.ps1 -Release   Releases the version bump.ps1 prepared, using commit.md and release.md:
                          tests, generated files, commit, build, push, publish. Repeat it to resume.
 -DryRun                  Checks and shows what would happen. Changes and builds nothing.
 -AmendCommit <hash>      With -Release, after a failed build: puts the fix into that unpushed release
@@ -18,7 +18,7 @@ Everything that isn't ignored gets committed, so review the changes first.
 '@
     return
 }
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
 assertIgnored
 if ($AmendCommit -and -not $Release) { throw '-AmendCommit needs -Release.' }
 
@@ -36,7 +36,7 @@ if ($Release) {
 }
 
 if (Test-Path -LiteralPath $stateFile) { throw 'Resume the pending release with -Release.' }
-$pushedVersion = @(invokeGit show "${base}:.version/version")[0..1] -join ' '
+$pushedVersion = @(pushedVersionAt $base) -join ' '
 $currentVersion = "$versionContents $versionTagContents"
 if ($currentVersion -cne $pushedVersion) { throw "The version changed ($pushedVersion to $currentVersion). Use -Release." }
 if (-not $changes -and -not $outgoing) { throw 'Nothing to commit or push.' }

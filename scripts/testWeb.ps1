@@ -4,7 +4,8 @@ param(
     [int]$Port = 1313
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\scriptHelper.ps1"
+. "$PSScriptRoot/helpers/scriptHelper.ps1"
+trap { closeOut $_; break }
 Set-Location -LiteralPath $repoRoot
 
 $siteRoot = "$repoRoot\musicApp.info"
@@ -84,4 +85,4 @@ while ($keepRunning) {
     if ($restartRequested) { continue }
     if (-not $keepRunning) { break }
 }
-closeOut 0
+closeOut -Seconds 0
