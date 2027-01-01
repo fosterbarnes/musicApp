@@ -1,8 +1,8 @@
 #requires -Version 7.0
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
-. "$PSScriptRoot/helpers/docsHelper.ps1"
+. "$PSScriptRoot/core/docsHelper.ps1"
 $tasksRaw = [IO.File]::ReadAllText($tasks)
 $featuresRaw = [IO.File]::ReadAllText($features)
 
@@ -77,9 +77,9 @@ if ($notDone -eq 0) {
     $todoOut = [Collections.ArrayList]@(Clear-EmptyToDoSectionHeaders @($todoOut))
 }
 
-$nl = [Environment]::NewLine
+$nl = "`n"
 $todoPath = "$repoRoot\.md\ToDo.md"
-writeFileNoBom -LiteralPath $todoPath -Content ((@($todoOut) -join $nl) + $nl)
+writeFile $todoPath ((@($todoOut) -join $nl) + $nl)
 
 $newReadme = @(Get-Content -LiteralPath $readme -Encoding UTF8)
 $pctInt = [int][math]::Round($pct)
@@ -91,4 +91,4 @@ while ($newReadme.Count -gt 0 -and $newReadme[$newReadme.Count - 1] -match '^\s*
     if ($newReadme.Count -eq 1) { $newReadme = @(); break }
     $newReadme = $newReadme[0..($newReadme.Count - 2)]
 }
-writeFileNoBom -LiteralPath $readme -Content $(if ($newReadme.Count -eq 0) { '' } else { ($newReadme -join $nl) + $nl })
+writeFile $readme $(if ($newReadme.Count -eq 0) { '' } else { ($newReadme -join $nl) + $nl })

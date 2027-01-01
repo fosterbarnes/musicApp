@@ -4,7 +4,7 @@ param(
     [int]$Port = 1313
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 trap { closeOut $_; break }
 Set-Location -LiteralPath $repoRoot
 

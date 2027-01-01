@@ -12,7 +12,7 @@ foreach ($a in @($AppLaunchArgs) + @($args)) {
     if ($a -and $a.Trim() -match '^(?i)(--print|--p|-print|-p)$') { $PrintScc = $true }
 }
 
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 $sccTxt = "$repoRoot\.md\scc.txt"
 
@@ -27,19 +27,17 @@ $excludeExts = @(
 $excludeFiles = @( 'yapBot.json', 'LICENSE' )
 $sccArgs = @('.', '--no-size', '--no-complexity', '--no-cocomo', '--ci', '--exclude-ext', $excludeExts)
 foreach ($f in $excludeFiles) { $sccArgs += @('--exclude-file', $f) }
-& scc @sccArgs | Out-File -FilePath $sccTxt -Encoding utf8
-if ($LASTEXITCODE) { throw 'scc failed.' }
-
-$m = Select-String -Path $sccTxt -Pattern '^\s*Total\s+\d+\s+([\d,]+)' | Select-Object -First 1
+$lines = runNativeCommand scc $sccArgs 'scc'
+$m = $lines | Select-String -Pattern '^\s*Total\s+\d+\s+([\d,]+)' | Select-Object -First 1
 $totalLines = $m.Matches[0].Groups[1].Value
 
-Add-Content -Path $sccTxt -Encoding utf8 -Value "$totalLines lines of code and counting..."
+writeFile $sccTxt ((@($lines) + "$totalLines lines of code and counting..." -join "`n") + "`n")
 
 $readmeContent = Get-Content -Raw -Path $readme
 $pattern = '(?m)^\[([\d,]+)\](\(https://github\.com/fosterbarnes/musicApp/blob/main/\.md/scc\.txt\)\s+lines of code and counting\.\.\.)'
 $updated = $readmeContent -replace $pattern, ('[' + $totalLines + ']$2')
 if ($updated -ne $readmeContent) {
-    writeFileNoBom -LiteralPath $readme -Content $updated
+    writeFile $readme $updated
 }
 
 if ($PrintScc) { Get-Content -Path $sccTxt }

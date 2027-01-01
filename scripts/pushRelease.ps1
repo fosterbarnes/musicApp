@@ -1,136 +1,74 @@
 #requires -Version 7.0
-param([switch]$Plan, [Alias('n')][switch]$DryRun, [switch]$Agent, [string]$AmendCommit, [Alias('h')][switch]$Help)
+param([switch]$Agent, [Alias('h')][switch]$Help)
 if ($Help) {
     Write-Host @'
-pushRelease.ps1 -Plan   Inspect the previous release and targets before a bump.
-pushRelease.ps1 [-DryRun]: builds the pushed commit and publishes it as a GitHub release.
-Run bump.ps1, check.ps1 all -RefreshReadme and push.ps1 first, and write the public notes in release.md.
-The files go up as a draft, are verified, then published. Repeat it to resume. -DryRun only checks.
-The download buttons and changelog link are added to the notes.
-agentPush.ps1 -Release runs the tests and commits too.
+pushRelease.ps1: commits everything, pushes it and publishes this version as a GitHub release.
+It runs prePush if that's still needed, asks for a commit message and release notes, and shows you
+everything before it asks whether to publish. If something goes wrong, fix it and run it again.
+commit.md and release.md are used instead of asking, if they exist.
+-Agent is for agents: it asks nothing and needs both files. In a Versioned project it checks, commits and
+pushes the new version, without a GitHub release.
 '@
     return
 }
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 trap { closeOut $_; break }
-. "$PSScriptRoot/helpers/releaseHelper.ps1"
-. "$PSScriptRoot/helpers/docsHelper.ps1"
-. "$PSScriptRoot/helpers/packageHelper.ps1"
-assertIgnored
-if ($projectType -ne 'Published') { throw 'Only Published projects can publish.' }
-if ($Plan) {
-    assertBuildTools
-    if ((github user).login -cne $appPublisher) { throw 'Check the signed-in GitHub account.' }
-    $all = @(getReleases)
-    return [pscustomobject]@{ Repository=$ghRepo; FirstPublicRelease=!@($all | Where-Object { !$_.draft }).Count
-        PreviousTag=(getPreviousTag $all); Targets=$targets.Windows; Version=$versionContents }
+
+if ($Agent -and $projectType -eq 'Versioned') {
+    $branch = getBranch
+    if ((getPushedVersion $branch) -ceq $appVersion) { throw "Version $appVersion is already pushed. Run bump.ps1 first." }
+    $notes = if (getChanges) { readAgentCommit -Release }
+    checkProject $architectures
+    pushAll $branch $notes
+    return
 }
-if ($versionContents -notmatch '^\d+\.\d+\.\d+$') { throw "Only x.y.z versions can be released, not $versionContents." }
-assertCodename $versionTagContents
-
-$branch = getPushBranch
-$head = invokeGit rev-parse HEAD
-$remote = getRemoteHead $branch
-assertAncestor $remote
-$dirty = [bool](invokeGit --no-optional-locks status --porcelain)
-if (-not $Agent -and ($dirty -or $remote -cne $head -or $AmendCommit)) { throw 'Commit and push your changes before releasing.' }
-
-# Only the state file ties a tag or draft to this release. Git and GitHub show how far it got.
-$resuming = Test-Path -LiteralPath $stateFile
-$amend = [bool]$AmendCommit
-if ($resuming) {
-    $state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json -AsHashtable
-    if ($state.version -cne $versionContents -or $state.branch -cne $branch -or $state.commit -cne $head) {
-        throw 'releaseState.json does not match this checkout. Look at the pending release.'
-    }
-    if ($state.codename -cne $versionTagContents) { throw "The codename has to stay $($state.codename)." }
-    if ($dirty -and -not $amend) { throw 'There are new changes on top of the pending release. Look at them before continuing.' }
+$branch = getBranch
+if ($projectType -ne 'Published') {
+    if (!(askYes "$projectName doesn't make GitHub releases yet. Turn that on?")) { Write-Host 'Nothing changed.'; closeOut; return }
+    enableReleases
 }
 
-if ((github user).login -cne $appPublisher) { throw "Sign in to GitHub CLI as $appPublisher." }
-$all = getReleases
-$item = @($all | Where-Object tag_name -CEQ $releaseTag)
-if ($item.Count -gt 1) { throw "GitHub has several releases for $releaseTag." }
-$item = $item[0]
-if ($item) {
-    if (-not $resuming) { throw "GitHub already has a release or draft for $releaseTag." }
-    assertOwned $item
-} elseif ($resuming -and $state.draftId) { throw 'The recorded draft is missing from GitHub.' }
-$previous = $resuming ? $state.previousTag : (getPreviousTag $all)
-if ($previous) {
-    $previousCommit = getRemoteTag $previous
-    if (-not $previousCommit -or $previous -ceq $releaseTag) { throw "Cannot compare with the previous release '$previous'." }
-    assertAncestor $previousCommit
-}
-
-$tagged = getRemoteTag $releaseTag
-# Only a release commit made here, that never got a build or left this PC, may be replaced.
-if ($amend -and (-not $dirty -or -not $resuming -or -not $state.canAmend -or $state.commit -cne $AmendCommit -or
-        $state.artifacts.Count -or $remote -ceq $head -or $tagged -or $item)) {
-    throw 'Only an unpushed release commit whose build failed can be amended, and there has to be a fix.'
-}
-$linked = testGeneratedFiles
-if (-not $Agent -and -not $linked) { throw 'The README and website are not ready for this version. Run check.ps1 all -RefreshReadme and push that.' }
-$needsCommit = $amend -or ($Agent -and -not $resuming -and ($dirty -or -not $linked))
-if ($tagged -and ($tagged -cne $head -or $needsCommit)) { throw "The tag $releaseTag already exists on another commit." }
-if ($item -and -not $tagged) { throw "The tag $releaseTag is missing from GitHub." }
-
-$notes = $needsCommit ? (readCommit) : $null
-if ($needsCommit -and -not $amend -and -not $notes) { throw 'Missing commit.md.' }
-$notes ??= @{ Subject = invokeGit log -1 --format=%s; Body = (invokeGit log -1 --format=%b) -join "`n" }
+# Look before doing anything.
+$notes = $null
+$releases = getReleases
+$needsCommit = (getChanges) -or (getReadme) -cne [IO.File]::ReadAllText($readme)
 if ($Agent) {
-    assertSubject $notes.Subject -Release
-    $pushedVersion = @(pushedVersionAt $remote)[0].Trim()
-    if (($needsCommit -or $remote -cne $head) -and [version]$versionContents -le [version]$pushedVersion) {
-        throw "A release needs a version newer than $pushedVersion. Run bump.ps1."
-    }
+    $notes = if ($needsCommit) { readAgentCommit -Release }
+    [void](getReleaseNotes)
 }
-# Installed copies read the codename from this title to work out the file names. Keep the format.
-$title = "$projectName $releaseTag $versionTagContents"
-$body = getReleaseBody $notes.Body $previous
-Write-Host "`nCommit: $($notes.Subject)`n$($notes.Body)`n`nRelease: $title`n$body`n`nFiles:`n$($assets -join "`n")`n"
+if (!(testPrepared)) {
+    Write-Host "publish/ isn't up to date, so prePush runs first."
+    runPrePush
+}
 
-$published = $item -and -not $item.draft
-$ready = $published -or ($resuming -and (testDownloads))
-$needsChecks = $Agent -and (-not $resuming -or $amend)
-if (-not $ready) { assertBuildTools }
-if ($DryRun) {
-    if ($needsChecks) { Write-Host 'Would run the tests' }
-    if ($needsCommit) { Write-Host "Would update the README, task lists, website, then $($amend ? 'amend the release commit' : 'commit everything')" }
-    if (-not $published) { Write-Host ($ready ? 'Would reuse the finished build' : 'Would build the installers and portable ZIP') }
-    if ($needsCommit -or $remote -cne $head) { Write-Host "Would push to origin/$branch" }
-    Write-Host ($published ? 'Would verify the published release' : "Would tag $releaseTag, then upload, verify and publish a draft")
+# The text
+if (!$Agent) {
+    if ($needsCommit) {
+        $notes = askCommit -Default $tag
+        if (!$notes.Subject.StartsWith($tag)) { $notes.Subject = "$tag $($notes.Subject)" }
+    }
+    askReleaseNotes
+}
+$text = getReleaseNotes $releases.Previous
+$subject = $needsCommit ? $notes.Subject : (invokeGit log -1 --format=%s)
+$codename = $appCodename ? $appCodename : $subject -cmatch "^$([regex]::Escape($tag)) ([a-z]+[A-Z][a-z]+)(?= |$)" ? $Matches[1] : ''
+$title = "$projectName $tag $codename".Trim()
+
+Write-Host "`n=== $title ===" -ForegroundColor Cyan
+Write-Host "Commit: $subject"
+getChanges | ForEach-Object { Write-Host "  $_" }
+Write-Host "`nRelease notes:`n$text`n`nFiles:"
+getPackageFiles | ForEach-Object { Write-Host "  $_" }
+if (!$Agent -and !(askYes "`nPublish this to $appURL`?")) {
+    Write-Host 'Nothing was committed or published. Your release notes are in release.md, to edit or delete before the next try.'
+    closeOut
     return
 }
 
-if (-not $published) {
-    if ($needsChecks) {
-        $before = getSourceTree
-        & "$scriptsDir/check.ps1" all -RefreshReadme:$needsCommit
-        $checked = getSourceTree
-        $edited = @(invokeGit diff-tree -r --name-only $before $checked) | Where-Object { $_ -cnotin $generatedFiles }
-        if ($edited) { throw "Files changed during the tests. Run this again. $($edited -join ', ')" }
-        if ((invokeGit rev-parse HEAD) -cne $head -or (getPushBranch) -cne $branch -or (getRemoteHead $branch) -cne $remote) {
-            throw 'The branch changed during the tests. Run this again.'
-        }
-    }
-    if ($needsCommit) {
-        saveCommit $notes -Amend:$amend
-        if ((invokeGit rev-parse 'HEAD^{tree}') -cne $checked) { throw 'The commit is not what was tested. Look at it before continuing.' }
-    }
-    if (-not $resuming -or $amend) {
-        $state = @{ version = $versionContents; codename = $versionTagContents; branch = $branch; previousTag = $previous
-            commit = invokeGit rev-parse HEAD; canAmend = $needsCommit; artifacts = @{}; draftId = $null }
-        saveState
-    }
-    if ($needsCommit -and (Test-Path -LiteralPath $commitFile)) { Remove-Item -LiteralPath $commitFile }
-    if (-not $ready) { buildRelease }
-    if ($remote -cne $state.commit) { pushBranch $branch }
-    if (-not $tagged) { invokeGit push origin "$($state.commit):refs/tags/$releaseTag" }
-    if ((getRemoteTag $releaseTag) -cne $state.commit) { throw "Could not verify the tag $releaseTag." }
-    publishDraft
-}
-assertPublished
-Remove-Item -LiteralPath $releaseFile, $stateFile
-if (-not $Agent -and -not $env:BASE_BUILD_PIPELINE) { openUrl "$appURL/releases/tag/$releaseTag" }
+# From here on it goes public.
+if (!(testPrepared)) { throw 'Files changed after they were built. Nothing was committed. Run this again.' }
+if ($needsCommit) { writeFile $readme (getReadme) }
+pushAll $branch $notes
+publishRelease $title $text $releases.Draft
+if (!$Agent) { openUrl "$appURL/releases/tag/$tag" }
 closeOut

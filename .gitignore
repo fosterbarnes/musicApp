@@ -17,9 +17,6 @@ obj/
 *.md
 /commit.md
 /release.md
-/scripts/remoteHelper.ps1
-/scripts/releaseState.json
-/scripts/releaseState.json.tmp
 /publish/
 /res/exe/[Yy]apBot.json
 .md/YapBot.json

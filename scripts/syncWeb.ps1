@@ -1,6 +1,6 @@
 #requires -Version 7.0
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 
 $siteIndex = "$repoRoot\musicApp.info\index.html"
@@ -8,13 +8,12 @@ if (-not (Test-Path -LiteralPath $siteIndex)) {
     throw "Website index not found: $siteIndex"
 }
 
-$releaseTagSegment = getReleaseTagSegment -Tag $versionTagContents
-$base = "https://github.com/fosterbarnes/musicApp/releases/download/$releaseTag/musicApp-$releaseTag-$releaseTagSegment"
+$base = "$appURL/releases/download/$tag"
 $downloads = @(
-    [pscustomobject]@{ Label = 'Download x64 installer (.exe)'; Url = "$base-x64-installer.exe" }
-    [pscustomobject]@{ Label = 'Download x86 installer (.exe)'; Url = "$base-x86-installer.exe" }
-    [pscustomobject]@{ Label = 'Download ARM64 installer (.exe)'; Url = "$base-arm64-installer.exe" }
-    [pscustomobject]@{ Label = 'Download portable (.zip)'; Url = "$base-portable.zip" }
+    [pscustomobject]@{ Label = 'Download x64 installer (.exe)'; Url = "$base/$($downloads.x64)" }
+    [pscustomobject]@{ Label = 'Download x86 installer (.exe)'; Url = "$base/$($downloads.x86)" }
+    [pscustomobject]@{ Label = 'Download ARM64 installer (.exe)'; Url = "$base/$($downloads.arm64)" }
+    [pscustomobject]@{ Label = 'Download portable (.zip)'; Url = "$base/$($downloads.portable)" }
 )
 
 $html = [IO.File]::ReadAllText($siteIndex)
@@ -34,10 +33,10 @@ $releasePattern = '<a class="home-release" href="[^"]+" title="Release notes">[^
 if (-not [regex]::IsMatch($html, $releasePattern)) {
     throw 'Website release link not found'
 }
-$releaseUrl = "https://github.com/fosterbarnes/musicApp/releases/tag/$releaseTag"
-$releaseLink = "<a class=`"home-release`" href=`"$releaseUrl`" title=`"Release notes`">$releaseTag</a>"
+$releaseUrl = "$appURL/releases/tag/$tag"
+$releaseLink = "<a class=`"home-release`" href=`"$releaseUrl`" title=`"Release notes`">$tag</a>"
 $html = [regex]::Replace($html, $releasePattern, $releaseLink.Replace('$', '$$'))
 
 if ($html -ne $originalHtml) {
-    writeFileNoBom -LiteralPath $siteIndex -Content $html
+    writeFile $siteIndex $html
 }

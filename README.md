@@ -11,25 +11,26 @@ Currently in a pre-release state, so not all intended features or behaviors have
 **136 / 169 tasks complete (80.5%)**
 [Tasks.md](https://github.com/fosterbarnes/musicApp/blob/main/.md/Tasks.md#main-window)
 
-[43,489](https://github.com/fosterbarnes/musicApp/blob/main/.md/scc.txt) lines of code and counting...
+[42,823](https://github.com/fosterbarnes/musicApp/blob/main/.md/scc.txt) lines of code and counting...
 
 
 ## Downloads
 
 This project is in early development, bugs are expected. Windows only (for now).
 
+<!-- Quick Reference -->
 <table border="0">
 <tbody>
+<tr><th>Windows x64</th><th>Windows x86</th><th>Windows arm64</th><th>Windows portable</th></tr>
 <tr>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-x64-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/refs/heads/main/btn/x64Installer.svg" width="180" height="auto" alt="x64 installer"/></a></td>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-x86-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/refs/heads/main/btn/x86Installer.svg" width="180" height="auto" alt="x86 installer"/></a></td>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-arm64-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/refs/heads/main/btn/arm64.svg" width="180" height="auto" alt="arm64 installer"/></a></td>
-</tr>
-<tr>
-<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-portable.zip"><img src="https://raw.githubusercontent.com/fosterbarnes/res/refs/heads/main/btn/portable.svg" width="180" height="auto" alt="portable .zip"/></a></td>
+<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-x64-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/main/btn/winX64InstallerExe.svg" width="180" height="auto" alt="musicApp-v0.3.16-readilyFarkin-x64-installer.exe"/></a></td>
+<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-x86-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/main/btn/winX86InstallerExe.svg" width="180" height="auto" alt="musicApp-v0.3.16-readilyFarkin-x86-installer.exe"/></a></td>
+<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-arm64-installer.exe"><img src="https://raw.githubusercontent.com/fosterbarnes/res/main/btn/winArm64InstallerExe.svg" width="180" height="auto" alt="musicApp-v0.3.16-readilyFarkin-arm64-installer.exe"/></a></td>
+<td valign="top"><a href="https://github.com/fosterbarnes/musicApp/releases/download/v0.3.16/musicApp-v0.3.16-readilyFarkin-portable.zip"><img src="https://raw.githubusercontent.com/fosterbarnes/res/main/btn/zip.svg" width="180" height="auto" alt="musicApp-v0.3.16-readilyFarkin-portable.zip"/></a></td>
 </tr>
 </tbody>
 </table>
+<!-- End Quick Reference -->
 
 ## Screenshots
 

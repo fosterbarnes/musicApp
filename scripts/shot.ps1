@@ -39,7 +39,7 @@ Shots open behind your other windows without focus, so your work is not interrup
 '@
     return
 }
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 Set-Location -LiteralPath $repoRoot
 
 # pwsh -File passes "a,b" as one string.
@@ -52,7 +52,7 @@ $exe = "$shotBin\$projectExeName"
 $workDir = "$env:TEMP\musicApp.shot"
 
 if (-not $NoBuild) {
-    # Own output folder, so a running run.ps1 build does not lock the exe.
+    # Own output folder, so a running _run.ps1 build does not lock the exe.
     runNativeCommand dotnet @('build', $csproj, '-c', 'Release', '-p:Platform=portable', "-p:OutDir=$shotBin\", '-v', 'q', '-nologo') 'dotnet build'
 }
 if (-not (Test-Path -LiteralPath $exe)) { throw "No shot build at $exe. Run without -NoBuild." }

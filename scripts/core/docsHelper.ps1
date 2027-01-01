@@ -1,3 +1,7 @@
+# What taskCounter.ps1 and writeFeatures.ps1 share.
+$tasks = "$repoRoot/.md/Tasks.md"
+$features = "$repoRoot/.md/Features.md"
+
 function Normalize-MarkdownLineArray {
     param([AllowNull()] $Lines)
     if ($null -eq $Lines) { return @() }
@@ -137,30 +141,4 @@ function Merge-FeaturesFromTasks {
     $rendered = [System.Collections.Generic.List[string]]::new()
     foreach ($top in $featureTree.Root.Children) { [void]$rendered.AddRange([string[]](Get-FeatureTreeNodeLines -Node $top -SourceFeatureLines $FeatureLines)) }
     $rendered.ToArray()
-}
-
-# The tracked files a release rewrites, all before its commit.
-$generatedFiles = 'README.md', '.md/ToDo.md', '.md/Features.md', '.md/scc.txt', 'musicApp.info/index.html'
-
-function updateGeneratedFiles {
-    $previousPipeline = $env:BASE_BUILD_PIPELINE
-    try {
-        $env:BASE_BUILD_PIPELINE = '1'
-        foreach ($name in 'taskCounter', 'writeFeatures', 'updateReadme', 'countCode', 'syncWeb') {
-            $global:LASTEXITCODE = 0
-            runNativeCommand -FilePath "$scriptsDir\$name.ps1" -ArgumentList @() -Name "$name.ps1"
-        }
-    } finally {
-        $env:BASE_BUILD_PIPELINE = $previousPipeline
-    }
-}
-
-function testGeneratedFiles {
-    foreach ($file in $readme, $siteIndex) {
-        $text = [IO.File]::ReadAllText($file)
-        foreach ($asset in $assets) {
-            if (!$text.Contains("/releases/download/$releaseTag/$asset")) { return $false }
-        }
-    }
-    return $true
 }

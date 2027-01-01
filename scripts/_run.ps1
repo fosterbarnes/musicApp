@@ -1,4 +1,5 @@
 #requires -Version 7.0
+# This one is musicApp's own, for its library profiles and launch flags. Other copies of the app stay open.
 param(
     [Alias('h')]
     [switch]$Help,
@@ -43,11 +44,11 @@ Run Options:
 "@
 }
 
-. "$PSScriptRoot/helpers/scriptHelper.ps1"
+. "$PSScriptRoot/core/scriptHelper.ps1"
 trap { closeOut $_; break }
 Set-Location -LiteralPath $repoRoot
 if ($Help) { Show-RunHelp; return }
-$RunPlatform = (selectTargets @())
+$RunPlatform = getHostArchitecture
 $forward = @()
 $data = $env:MUSICAPP_DATA_DIR
 $runArgs = @(@($AppLaunchArgs) + @($args) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
